@@ -76,7 +76,11 @@ namespace AmongUs3D
     {
         public View3DBehaviour(IntPtr ptr) : base(ptr) { }
 
-        public void Update() => View3D.Instance?.SafeUpdate();
+        public void Update()
+        {
+            ModStamp.Tick();
+            View3D.Instance?.SafeUpdate();
+        }
 
         public void LateUpdate() => View3D.Instance?.SafeLateUpdate();
     }
