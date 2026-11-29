@@ -34,6 +34,7 @@ internal static class MathTests
         Props();
         SkinSampling();
         WallRulesTests();
+        TriangulationTests();
         Animations();
         KeyLayouts();
         TerrainLevels();
@@ -513,6 +514,54 @@ internal static class MathTests
         return n;
     }
 
+    /// <summary>
+    /// Dessus des blocs posés par les corrections des cartes : des contours concaves relevés dans le jeu doivent être
+    /// découpés en triangles qui restent dans le contour et le couvrent exactement (sinon un triangle déborde en biais).
+    /// </summary>
+    private static void TriangulationTests()
+    {
+        float[][] tas =
+        {
+            new[] { -3.25f, -3.71f, -4.10f, -4.09f, -3.53f, -3.23f, -3.24f, -2.56f, -2.56f, -2.29f, -2.28f, -1.58f, -1.15f, -1.14f, -0.61f, -0.62f, -0.28f, -0.28f, -1.93f, -1.93f, -3.25f },
+            new[] { -12.29f, -12.07f, -12.42f, -12.97f, -13.17f, -12.88f, -13.61f, -13.61f, -14.16f, -14.16f, -14.56f, -14.84f, -14.40f, -14.17f, -14.17f, -13.59f, -12.97f, -11.13f, -11.12f, -11.35f, -11.37f },
+        };
+        float[][] moteur =
+        {
+            new[] { -19.54f, -18.61f, -18.38f, -15.77f, -15.76f, -19.54f },
+            new[] { -0.86f, -0.84f, -0.34f, -0.29f, 1.67f, 1.66f },
+        };
+        foreach ((string nom, float[][] poly) in new[] { ("tas de caisses", tas), ("moteur", moteur) })
+        {
+            var xs = new List<float>(poly[0]);
+            var ys = new List<float>(poly[1]);
+            foreach (bool inverse in new[] { false, true })
+            {
+                if (inverse) { xs.Reverse(); ys.Reverse(); }
+                var tris = new List<int>();
+                bool ok = Geo.Triangulate(xs, ys, tris);
+                float aire = MathF.Abs(Geo.SignedArea(xs, ys)), somme = 0f;
+                bool dedans = true;
+                for (int t = 0; t + 2 < tris.Count; t += 3)
+                {
+                    int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                    somme += MathF.Abs((xs[b] - xs[a]) * (ys[c] - ys[a]) - (xs[c] - xs[a]) * (ys[b] - ys[a])) * 0.5f;
+                    float cx = (xs[a] + xs[b] + xs[c]) / 3f, cy = (ys[a] + ys[b] + ys[c]) / 3f;
+                    dedans &= DansPolygone(cx, cy, xs, ys);
+                }
+                Check(ok && tris.Count == 3 * (xs.Count - 2) && Near(somme, aire, 0.01f) && dedans,
+                      $"dessus d'un bloc : {nom}{(inverse ? " (sens inverse)" : "")} découpé sans déborder (aire {somme:0.000} / {aire:0.000})");
+            }
+        }
+    }
+
+    private static bool DansPolygone(float px, float py, List<float> xs, List<float> ys)
+    {
+        bool inside = false;
+        for (int i = 0, j = xs.Count - 1; i < xs.Count; j = i++)
+            if ((ys[i] > py) != (ys[j] > py) && px < xs[i] + (xs[j] - xs[i]) * (py - ys[i]) / (ys[j] - ys[i])) inside = !inside;
+        return inside;
+    }
+
     private static void WallRulesTests()
     {
         const int Low = WallRules.Low, Tall = WallRules.Tall;
@@ -558,6 +607,19 @@ internal static class MathTests
         WallRules.FindBumps((WallRules.Piece[])alcove.Clone(), true, physical, bx, by);
         Check(bx.Count == 0, "alcôve : un creux praticable n'est pas un meuble");
         Check(WallRules.CompleteWalls(alcove, true, vision, physical) == 4, "alcôve : le fond devient un mur");
+
+        // Plein air (Polus) : seul un trou court d'un mur droit, entre deux morceaux de mur alignés, devient une fenêtre.
+        physical = new List<WallSeg>();
+        vision = new List<WallSeg>();
+        WallRules.Piece[] corridor = Chain(new[] { 0f, 10f }, new[] { 0f, 0f }, false, (x, y) => x > 4f && x < 5.5f ? Low : Tall, physical);
+        int windows = WallRules.CompleteWalls(corridor, false, vision, physical, true);
+        Check(windows == 3 && CountKind(corridor, WallRules.Window) == 3 && CountKind(corridor, Low) == 0, "plein air : trou d'un mur droit -> fenêtre");
+        WallRules.Piece[] wide = Chain(new[] { 0f, 10f }, new[] { 0f, 0f }, false, (x, y) => x > 3f && x < 7f ? Low : Tall, physical);
+        Check(WallRules.CompleteWalls(wide, false, vision, physical, true) == 0, "plein air : un grand trou reste bas");
+        WallRules.Piece[] fence = Chain(new[] { 0f, 10f }, new[] { 0f, 0f }, false, (x, y) => x > 8f ? Low : Tall, physical);
+        Check(WallRules.CompleteWalls(fence, false, vision, physical, true) == 0, "plein air : un muret au bout d'un mur reste bas");
+        WallRules.Piece[] fenceIndoor = Chain(new[] { 0f, 10f }, new[] { 0f, 0f }, false, (x, y) => x > 8f ? Low : Tall, physical);
+        Check(WallRules.CompleteWalls(fenceIndoor, false, vision, physical) == 4, "intérieur : le même muret prolonge le mur");
     }
 
     private static void TerrainLevels()

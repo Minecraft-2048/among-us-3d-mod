@@ -85,6 +85,7 @@ namespace AmongUs3D
         public static ConfigEntry<float> FloorViewDistance;
         public static ConfigEntry<int> FloorTextureSize;
         public static ConfigEntry<bool> GroundWithoutProps;
+        public static ConfigEntry<bool> MapModels, MapCorrections;
         public static ConfigEntry<string> WallLayers;
         public static ConfigEntry<string> ObstacleLayers;
         public static ConfigEntry<string> FloorHiddenLayers;
@@ -185,6 +186,8 @@ namespace AmongUs3D
             DumpGeometry = cfg.Bind(W, "ExporterLaGeometrie", false, "Diagnostic : écrit dans le journal toutes les collisions de la carte (lignes GEO|...) à chaque construction des murs.");
             FloorViewDistance = cfg.Bind(W, "DistanceDeVueDuSol", 14f, "Demi-taille de la zone de sol affichée autour du joueur.");
             FloorTextureSize = cfg.Bind(W, "ResolutionDuSol", 0, "Résolution de la texture du sol (0 = auto : 2048 sur PC, 1024 sur mobile).");
+            MapCorrections = cfg.Bind(W, "CorrectionsDesCartes", true, "Applique les corrections de formes 3D préparées dans Blender pour chaque carte (fournies avec le mod : tas de caisses, moteurs de The Skeld...). false = construction automatique seule.");
+            MapModels = cfg.Bind(W, "ModelesDeCartes", true, "Utilise le modèle 3D d'une carte retravaillé dans Blender (BepInEx/AmongUs3D-modeles/<carte>.au3m, voir le dossier blender du mod) quand il existe : il remplace les murs et les meubles construits automatiquement (les portes, le sol et le plafond restent ceux du mod). false = toujours la construction automatique.");
             GroundWithoutProps = cfg.Bind(W, "SolSansLesMeubles", true, "Le sol 3D ne montre pas à plat le dessin des meubles et des portes déjà dressés en 3D (sinon on voit la table dessinée sous la table). Demande un second rendu de la carte vue de dessus ; false = un seul rendu, comme avant.");
             WallLayers = cfg.Bind(W, "CalquesMurs", "auto", "Calques dont les collisions deviennent des murs pleine hauteur. auto = ce qui bloque la vision dans le jeu (Constants.ShadowMask), sinon des noms séparés par des virgules (ex. Shadow).");
             ObstacleLayers = cfg.Bind(W, "CalquesObstacles", "auto", "Calques des collisions physiques (murs où l'on bute, murets, meubles). auto = tout ce qui bloque les déplacements (Constants.ShipAndAllObjectsMask), sinon des noms (ex. Ship,ShortObjects).");
@@ -209,7 +212,7 @@ namespace AmongUs3D
             MinimapSize = cfg.Bind(MM, "TailleMiniCarte", 0.28f, "Hauteur de la mini-carte en fraction de la hauteur de l'écran.");
             MinimapPosition = cfg.Bind(MM, "PositionMiniCarte", ScreenCorner.Auto, "Auto = en bas à gauche sur PC, en haut au centre sur mobile.");
 
-            TestTools = cfg.Bind(G, "OutilsDeTest", false, "Réservé à la mise au point du mod, et seulement en Entraînement (jamais en partie) : Ctrl + la touche de diagnostic exécute la ligne écrite dans BepInEx/AmongUs3D-test.txt : « tp x y » place le personnage, « catalogue chapeaux 0 100 » (inventaire ouvert) enregistre des images 3D des objets du jeu.");
+            TestTools = cfg.Bind(G, "OutilsDeTest", false, "Réservé à la mise au point du mod, et seulement en Entraînement (jamais en partie) : Ctrl + la touche de diagnostic exécute la ligne écrite dans BepInEx/AmongUs3D-test.txt : « tp x y » place le personnage, « salles » liste les salles de la carte, « dessins x y » et « maillages x y r » décrivent ce qui se trouve autour d'un point, « sol png » enregistre la carte vue de dessus, « catalogue chapeaux 0 100 » (inventaire ouvert) enregistre des images 3D des objets du jeu. Les captures d'écran vont alors dans BepInEx/AmongUs3D-essais.");
             ConfigVersion = cfg.Bind(G, "VersionDesReglages", 0, "Ne pas modifier : sert à adopter les nouvelles valeurs par défaut quand le mod est mis à jour.");
             Migrate();
         }

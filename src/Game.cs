@@ -165,6 +165,38 @@ namespace AmongUs3D
         [MethodImpl(MethodImplOptions.NoInlining)] private static MonoBehaviour ShipImpl() => ShipStatus.Instance;
         [MethodImpl(MethodImplOptions.NoInlining)] private static MonoBehaviour LobbyImpl() => LobbyBehaviour.Instance;
 
+        /// <summary>Salles de la carte en cours (nom, centre et taille de leur zone) : outil de test.</summary>
+        public static List<(string Name, Vector2 Center, Vector2 Size)> Rooms()
+        {
+            try { return RoomsImpl(); }
+            catch (Exception e) { Report("ShipStatus.AllRooms", e); return new List<(string Name, Vector2 Center, Vector2 Size)>(); }
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static List<(string Name, Vector2 Center, Vector2 Size)> RoomsImpl()
+        {
+            var list = new List<(string Name, Vector2 Center, Vector2 Size)>();
+            ShipStatus ship = ShipStatus.Instance;
+            if (ship == null || ship.AllRooms == null) return list;
+            var rooms = ship.AllRooms;
+            for (int i = 0; i < rooms.Length; i++)
+            {
+                PlainShipRoom room = rooms[i];
+                if (room == null) continue;
+                Collider2D area = room.roomArea;
+                if (area != null)
+                {
+                    Bounds b = area.bounds;
+                    list.Add((room.RoomId.ToString(), U.V2(b.center.x, b.center.y), U.V2(b.size.x, b.size.y)));
+                }
+                else
+                {
+                    Vector3 p = room.transform.position;
+                    list.Add((room.RoomId.ToString(), U.V2(p.x, p.y), U.V2(0f, 0f)));
+                }
+            }
+            return list;
+        }
+
         /// <summary>Rayon de vision actuel du joueur (rôle, réglages, sabotage des lumières).</summary>
         public static float LightRadius(PlayerControl lp, float fallback)
         {
@@ -478,6 +510,51 @@ namespace AmongUs3D
             if (menu == null || menu.IsOpen) return false;
             menu.Open();
             return true;
+        }
+
+        /// <summary>Mode Entraînement en cours (le seul qui a un TutorialManager).</summary>
+        public static bool InFreeplay
+        {
+            get { try { return FreeplayImpl(); } catch { return false; } }
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool FreeplayImpl() => TutorialManager.InstanceExists;
+
+        /// <summary>
+        /// Outil de mise au point (pilote des essais) : lance l'Entraînement sur une carte (0 The Skeld, 1 MIRA HQ, 2 Polus,
+        /// 4 The Airship, 5 The Fungle) depuis le menu principal, comme le bouton du jeu. Le bouton lance sa coroutine sur le
+        /// menu de l'Entraînement : ce menu est d'abord ouvert (faux à cet appel), la carte est lancée à l'appel suivant.
+        /// Faux aussi tant que le menu principal n'est pas chargé.
+        /// </summary>
+        public static bool StartFreeplay(int map)
+        {
+            try { return StartFreeplayImpl(map); } catch (Exception e) { Report("FreeplayPopover.PlayMap", e); return false; }
+        }
+        private static float _loginSeenAt = -1f;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool StartFreeplayImpl(int map)
+        {
+            // Le compte doit avoir fini de se connecter, depuis 3 s : sinon la partie locale plante dans
+            // EOSManager.ProductUserId (un joueur, lui, clique toujours après).
+            if (!EOSManager.InstanceExists || !EOSManager.Instance.HasFinishedLoginFlow()) { _loginSeenAt = -1f; return false; }
+            if (_loginSeenAt < 0f) _loginSeenAt = Time.unscaledTime;
+            if (Time.unscaledTime - _loginSeenAt < 3f) return false;
+            foreach (FreeplayPopover p in UnityEngine.Object.FindObjectsOfType<FreeplayPopover>(true))
+            {
+                if (p == null) continue;
+                if (!p.gameObject.activeInHierarchy)
+                {
+                    p.Show();
+                    // menu rangé dans un panneau fermé : ses parents sont ouverts aussi (essais seulement)
+                    for (Transform t = p.transform.parent; t != null && !p.gameObject.activeInHierarchy; t = t.parent)
+                        if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
+                    return false;
+                }
+                p.PlayMap((MapNames)map);
+                return true;
+            }
+            return false;
         }
 
         /// <summary>Outil de mise au point : place le personnage sur la carte. Refusé hors du mode Entraînement.</summary>

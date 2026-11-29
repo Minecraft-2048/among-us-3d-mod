@@ -671,26 +671,110 @@ namespace AmongUs3D
         }
 
         /// <summary>Outil de test : enregistre la carte entière et le sol seul (PNG), tels que rendus à cette image.</summary>
-        public void DumpFloorTextures(string dir)
+        public void DumpFloorTextures(string dir, string name = null)
         {
             try
             {
                 System.IO.Directory.CreateDirectory(dir);
-                Save(_floorRT, System.IO.Path.Combine(dir, "sol-carte-entiere.png"));
-                Save(_groundRT, System.IO.Path.Combine(dir, "sol-seul.png"));
-                AmongUs3DPlugin.Logger.LogInfo("Outil de test : textures du sol enregistrées dans " + dir);
+                string suffix = string.IsNullOrEmpty(name) ? "" : "-" + name;
+                Save(_floorRT, System.IO.Path.Combine(dir, "sol-carte-entiere" + suffix + ".png"));
+                Save(_groundRT, System.IO.Path.Combine(dir, "sol-seul" + suffix + ".png"));
+                AmongUs3DPlugin.Logger.LogInfo(FormattableString.Invariant(
+                    $"Outil de test : textures du sol enregistrées dans {dir} (centre {FloorCenterX:0.00}, {FloorCenterY:0.00}, demi-côté {_floorHalf:0.00})"));
             }
             catch (Exception e) { AmongUs3DPlugin.Logger.LogWarning("Outil de test : textures du sol non enregistrées : " + e.Message); }
 
             static void Save(RenderTexture rt, string path)
             {
-                if (!U.Alive(rt)) return;
+                SaveTexture(rt, path, false);
+            }
+        }
+
+        /// <summary>
+        /// Outil de mise au point (pilote des essais) : photo de la vue 3D, rendue directement dans une image w x h et
+        /// écrite d'un coup en JPG : sans l'interface du jeu, prête dès le retour (le fichier n'est jamais à moitié écrit),
+        /// même quand la fenêtre du jeu est derrière les autres.
+        /// </summary>
+        public bool SaveViewPhoto(string path, int w, int h)
+        {
+            if (!U.Alive(_cam3D)) return false;
+            RenderTexture rt = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default, 4);
+            RenderTexture target = _cam3D.targetTexture;
+            Rect rect = _cam3D.rect;
+            try
+            {
+                _cam3D.targetTexture = rt;
+                _cam3D.rect = new Rect(0f, 0f, 1f, 1f);
+                _cam3D.aspect = (float)w / h;
+                _cam3D.Render();
+                SaveTexture(rt, path, true);
+                return true;
+            }
+            finally
+            {
+                _cam3D.targetTexture = target;
+                _cam3D.rect = rect;
+                _cam3D.ResetAspect();
+                RenderTexture.ReleaseTemporary(rt);
+            }
+        }
+
+        /// <summary>Image d'une texture de rendu, écrite d'un coup en PNG (ou en JPG).</summary>
+        private static void SaveTexture(RenderTexture rt, string path, bool jpg)
+        {
+            if (!U.Alive(rt)) return;
+            RenderTexture prev = RenderTexture.active;
+            var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
+            try
+            {
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0f, 0f, rt.width, rt.height), 0, 0);
+                tex.Apply(false);
+                var data = jpg ? ImageConversion.EncodeToJPG(tex, 92) : ImageConversion.EncodeToPNG(tex);
+                var bytes = new byte[data.Length];
+                for (int i = 0; i < bytes.Length; i++) bytes[i] = data[i];
+                System.IO.File.WriteAllBytes(path, bytes);
+            }
+            finally
+            {
+                RenderTexture.active = prev;
+                UnityEngine.Object.Destroy(tex);
+            }
+        }
+
+        /// <summary>
+        /// Outil de modélisation : la carte entière vue de dessus (dessin complet, ou sol seul sans les meubles 3D),
+        /// à ppu pixels par unité, enregistrée en PNG. Sert de référence locale dans Blender (jamais publiée).
+        /// </summary>
+        public void SaveMapImage(float minX, float minY, float maxX, float maxY, int ppu, ProxySystem proxies, WallSystem walls,
+                                 bool groundOnly, string path)
+        {
+            int w = Math.Max(16, Math.Min(8192, (int)MathF.Ceiling((maxX - minX) * ppu)));
+            int h = Math.Max(16, Math.Min(8192, (int)MathF.Ceiling((maxY - minY) * ppu)));
+            var rt = new RenderTexture(w, h, 16) { name = "AU3D_CarteEntiere" };
+            Transform t = _floorCam.transform;
+            Vector3 oldPos = t.position;
+            float oldSize = _floorCam.orthographicSize;
+            RenderTexture oldTarget = _floorCam.targetTexture;
+            MeshRenderer shadow = Game.ShadowQuad;
+            bool shadowWasOn = false;
+            proxies?.HideSourcesForFloor();
+            try
+            {
+                try { shadowWasOn = shadow != null && shadow.enabled; if (shadowWasOn) shadow.enabled = false; } catch { shadowWasOn = false; }
+                if (groundOnly) walls?.HideArtForGround();
+                _floorCam.targetTexture = rt;
+                _floorCam.aspect = (float)w / h;
+                _floorCam.orthographicSize = (maxY - minY) * 0.5f;
+                t.position = U.V3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, oldPos.z);
+                _floorCam.Render();
+
                 RenderTexture prev = RenderTexture.active;
-                var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
+                var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
                 try
                 {
                     RenderTexture.active = rt;
-                    tex.ReadPixels(new Rect(0f, 0f, rt.width, rt.height), 0, 0);
+                    tex.ReadPixels(new Rect(0f, 0f, w, h), 0, 0);
                     tex.Apply(false);
                     var png = ImageConversion.EncodeToPNG(tex);
                     var bytes = new byte[png.Length];
@@ -702,6 +786,18 @@ namespace AmongUs3D
                     RenderTexture.active = prev;
                     UnityEngine.Object.Destroy(tex);
                 }
+            }
+            finally
+            {
+                if (groundOnly) walls?.RestoreArtAfterGround();
+                _floorCam.targetTexture = oldTarget;
+                _floorCam.ResetAspect();
+                _floorCam.orthographicSize = oldSize;
+                t.position = oldPos;
+                proxies?.RestoreHidden();
+                if (shadowWasOn) { try { shadow.enabled = true; } catch { /* ignoré */ } }
+                rt.Release();
+                UnityEngine.Object.Destroy(rt);
             }
         }
 

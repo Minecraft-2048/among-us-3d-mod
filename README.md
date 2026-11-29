@@ -31,11 +31,11 @@ Les autres joueurs n'ont **pas** besoin du mod et ne voient aucune différence.
 |---|---|
 | **Caméra** | Première personne (ou troisième personne avec F6). La souris tourne la caméra, haut/bas compris. En troisième personne, elle tourne autour du personnage : regarder vers le bas la fait monter, comme dans Minecraft. Elle **ne traverse jamais les murs** ni le plafond : contre une cloison, elle se rapproche du personnage, qui s'efface s'il bouche la vue. La **molette** la rapproche ou l'éloigne ; tout près, on passe en première personne. |
 | **Déplacements** | Relatifs à la caméra : avancer, reculer, pas de côté. La vitesse et les collisions restent celles du jeu. |
-| **Murs** | Construits là où le personnage bute réellement. Leur dessin d'origine (fenêtres, consoles de tâches, portes, sièges…) est **redressé à la verticale**. Les portes apparaissent quand elles se ferment. Les murs sont **complets** : les trous dans un mur droit et les côtés de salle dont la cloison est en retrait sont refermés à pleine hauteur, et de petits raccords ferment les fentes entre deux murs voisins. |
+| **Murs** | Construits là où le personnage bute réellement. Leur dessin d'origine (fenêtres, consoles de tâches, portes, sièges…) est **redressé à la verticale**. Les portes apparaissent quand elles se ferment. Les murs sont **complets** : les trous dans un mur droit et les côtés de salle dont la cloison est en retrait sont refermés à pleine hauteur, et de petits raccords ferment les fentes entre deux murs voisins. Vus d'en haut, les murs ont un **dessus** : on ne voit plus leur dessin couché au sol entre la façade et l'arrière, et les blocs fermés (blocs de mur, tas d'or de la chambre forte de The Airship) ont un couvercle peint avec leur dessin. Sur Polus, les trous d'un mur droit (couloirs couverts) deviennent des **fenêtres** : un appui et un linteau, on voit dehors au travers comme en 2D. |
 | **Portes** | Une porte fermée est **debout** dans son encadrement, avec son dessin (portes de sabotage, portes de décontamination de MIRA HQ et de Polus…). Elle s'efface quand elle s'ouvre. |
 | **Plafond** | Sur les cartes d'intérieur, un plafond à dalles et à luminaires ferme les salles. Il s'efface quand la caméra de la 3e personne monte au-dessus des murs. |
-| **Meubles** | De **vrais objets modelés en 3D**, comme dans Blender : tables rondes à pied central entourées de bancs, bouton d'urgence en dôme rouge, consoles inclinées, caisses à cadre, lits (même collés à une cloison), chaises de bureau. Les meubles non reconnus gardent leur forme, avec des arêtes arrondies et une plinthe, y compris les objets adossés à un mur (cœur du réacteur, pupitre de la sécurité…). Les **meubles hauts** (distributeurs de MIRA HQ, armoires, machines) ont leur vraie hauteur, et leur dessin se plaque sur leur façade sans déformation. Le dessus et les faces avant restent peints avec le dessin du jeu. |
-| **Sol** | La carte 2D d'origine (bouches d'aération, surbrillances, décor) est plaquée au sol, mise à jour en direct, **sans les meubles ni les portes** déjà dressés en 3D : on ne voit plus la table dessinée à plat sous la table 3D. Quand le dessin d'un meuble fait partie de l'image de la pièce (tables de la cafétéria et lits de l'infirmerie de The Skeld), une ombre douce le recouvre sous le meuble 3D. Les murs sont peints de la même façon (un pupitre posé devant un mur n'y est plus recopié), et le dessin plaqué sur le dessus des meubles est calé sur la hauteur que montre leur dessin. |
+| **Meubles** | De **vrais objets modelés en 3D**, comme dans Blender : tables rondes à pied central entourées de bancs, bouton d'urgence en dôme rouge, consoles inclinées, caisses à cadre, lits (même collés à une cloison), chaises de bureau. Les meubles non reconnus gardent leur forme, avec des arêtes arrondies et une plinthe, y compris les objets adossés à un mur (cœur du réacteur, pupitre de la sécurité…). Les **meubles hauts** (distributeurs de MIRA HQ, armoires, machines) ont leur vraie hauteur, et leur dessin se plaque sur leur façade sans déformation. Le dessus et les faces avant restent peints avec le dessin du jeu. Un meuble dessiné dans le contour même de la pièce (lits de l'infirmerie de The Airship, tas de caisses de la réserve de Polus, placard, évier) devient un **bloc bas** peint avec son dessin devant et dessus, au lieu d'un mur de 2 m portant son image. |
+| **Sol** | La carte 2D d'origine (bouches d'aération, surbrillances, décor) est plaquée au sol, mise à jour en direct, **sans les meubles ni les portes** déjà dressés en 3D : on ne voit plus la table dessinée à plat sous la table 3D. Quand le dessin d'un meuble fait partie de l'image de la pièce (tables de la cafétéria et lits de l'infirmerie de The Skeld), une ombre douce le recouvre sous le meuble 3D (aux coins arrondis pour une table entourée de chaises). Les murs sont peints de la même façon (un pupitre posé devant un mur n'y est plus recopié), et le dessin plaqué sur le dessus des meubles est calé sur la hauteur que montre leur dessin. |
 | **Relief** | Sur **The Fungle**, le terrain a de vrais niveaux : les hauteurs que l'on atteint par les échelles sont au-dessus de la jungle, la falaise monte (en pente raide), et la caméra s'élève quand on grimpe. |
 | **Personnages** | Vrais modèles 3D aux couleurs du joueur : corps, visière, sac à dos, jambes qui marchent, contour noir. Les cadavres aussi (demi-corps et os). Le nom reste affiché au-dessus. Une petite ombre ronde les pose sur le sol. |
 | **Animations** | Elles sont jouées **en 3D**. Quand un joueur est tué, son corps **tombe à plat** sur le sol, dans la direction où il regardait, avec un petit rebond. Tué par la **Vipère**, le corps s'affaisse, verdit et **se dissout** dans une flaque d'acide, au rythme du jeu. Les joueurs **sautent dans les bouches d'aération** et en ressortent, grimpent aux échelles dos à toi, et apparaissent en grandissant. |
@@ -97,6 +97,12 @@ Le curseur est rendu automatiquement dès qu'un menu, une tâche, le chat ou la 
 
 Pour désinstaller : supprime `BepInEx/plugins/AmongUs3D.dll`.
 
+**Fenêtré ou plein écran** (petit mod facultatif, indépendant de la 3D) : `AmongUsFenetre.dll` dans
+`BepInEx/plugins/`. **Alt + Entrée** passe d'une fenêtre 16:9 au plein écran à la résolution de l'écran, et le dernier
+mode est repris au lancement suivant. Le curseur au bord haut de l'image fait aussi apparaître, en haut à droite, un
+petit menu **Plein écran / Fenêtré** avec les touches assignées, comme une fenêtre de Windows. Voir
+[son propre dépôt](https://github.com/Minecraft-2048/among-us-windowed-mod).
+
 ### Ce qui a été essayé
 
 - **Essayé en jeu** (novembre 2026, Among Us 2026.9.29, version Microsoft Store / Xbox, BepInEx be.735 x64) :
@@ -112,9 +118,22 @@ Pour désinstaller : supprime `BepInEx/plugins/AmongUs3D.dll`.
   dans l'inventaire) : 583 chapeaux, 184 visières, 214 combinaisons et 51 animaux ; sur MIRA HQ, les portes de décontamination debout puis ouvertes, les distributeurs
   en meubles hauts, le plafond, une tâche en 2D sur fond 3D, la vue 3D d'un conduit et le clic sur ses flèches,
   T (chat) et Échap (paramètres) ; sur The Fungle, la falaise en hauteur vue d'en bas et d'en haut.
-- **Pas encore essayé** : MIRA HQ, Polus, The Airship (le mod s'y construit de la même façon, mais attends-toi à
-  des défauts d'affichage) et les versions Steam / Epic. Pour la version 1.4 : le fantôme qui suit un joueur (il faut une vraie
-  partie), la montée d'une échelle de The Fungle, Polus et The Airship. Pour la version 1.3 : les échelles et
+  Version 1.4.1, en Entraînement sur The Skeld et MIRA HQ : le sol sans les meubles (avant / après).
+  Version 1.4.2, en Entraînement : toutes les salles de Polus (14) et de The Airship (21) photographiées une par une,
+  vues de haut et image du sol avec et sans les meubles, puis les corrections vues de près (réserve et couloir de
+  décontamination de Polus ; infirmerie, chambre forte, moteurs, cuisine et salle de réunion de The Airship) ;
+  The Skeld et MIRA HQ revus après coup.
+  Version 1.5, en Entraînement : sur The Skeld, le tas de la réserve (vu de face, des côtés, du nord et de l'ouest)
+  et les deux moteurs ; sur MIRA HQ, la réserve, le réacteur, l'aire de lancement et les communications vus de près,
+  puis le tour complet des 18 salles avant et après les corrections.
+  Version 1.5.1, en Entraînement : sur MIRA HQ, le bureau (la borne et le bureau du coin) ; sur Polus, les deux tas de
+  caisses vus de dessus et depuis la rampe, la rampe dégagée et le gros rocher vu à hauteur d'yeux ; sur The Airship,
+  le tour des 21 salles, puis le tas d'or et la caisse de la soute vus de face, de biais et de dessus, et toute la
+  soute (grande pile, valises, coffre) vue de dessus et de biais ; le palier gauche de la salle de la plateforme vu de
+  dessus et de biais ; sur The Fungle, le tour des 15 salles, puis la réserve, les plaques, les rochers, les cristaux,
+  les champignons et la plage vus de dessus et de biais.
+- **Pas encore essayé** : Polus et The Airship en vraie partie (seulement en Entraînement) et les versions Steam / Epic.
+  Pour la version 1.4 : le fantôme qui suit un joueur (il faut une vraie partie), la montée d'une échelle de The Fungle. Pour la version 1.3 : les échelles et
   l'apparition (il n'y a pas d'échelle sur The Skeld), le saut d'un autre joueur dans une bouche (essayé seulement
   avec son propre personnage), les murs complétés des autres cartes.
 - **Android (Starlight)** : le code est prévu pour (commandes tactiles, boutons à l'écran), mais il n'a jamais
@@ -150,11 +169,13 @@ Ouvre-le avec un éditeur de texte (jeu fermé). Les plus utiles :
 | `Fleches3D` | `true` | Flèches de sabotage orientées selon la caméra ; `false` = flèches de la vue de dessus. |
 | `MursDebout` | `true` | Dessin des murs redressé ; `false` = ancien rendu à plat. |
 | `Decor3D` | `true` | Meubles modelés en 3D ; `false` = anciens blocs extrudés. |
-| `MursComplets` | `true` | Murs restés bas complétés à pleine hauteur (cartes d'intérieur), raccords entre murs, objets adossés aux murs en volume ; `false` = rendu de la version 1.2. |
+| `MursComplets` | `true` | Murs restés bas complétés à pleine hauteur (cartes d'intérieur ; sur Polus, seulement les fenêtres), raccords entre murs, objets adossés aux murs en volume ; `false` = rendu de la version 1.2. |
 | `Plafond` | `Auto` | Plafond sur les cartes d'intérieur ; `Never` = pas de plafond. |
 | `VraieHauteurDesMeubles` | `true` | Meubles hauts à leur vraie hauteur ; `false` = meubles bas de la version 1.3. |
 | `SolSansLesMeubles` | `true` | Le sol et les murs ne recopient pas à plat les meubles et les portes 3D (second rendu de la carte vue de dessus, ombre sous les meubles dessinés dans le sol) ; `false` = un seul rendu, si le jeu rame. |
 | `DessinCaleSurLeMeuble` | `true` | Dessin du dessus des meubles bas calé sur la hauteur lue sur leur dessin ; `false` = calage de la version 1.4. |
+| `CorrectionsDesCartes` | `true` | Corrections des formes 3D préparées dans Blender et fournies avec le mod (contours, hauteurs et points du dessin seulement, appliqués à la 3D construite à partir de ton jeu) : des objets qui devenaient des murs de 2 m ou des formes de biais deviennent des volumes dont les faces avant et le dessus montrent leurs vraies faces dessinées, côtés cachés de couleur unie, et le dessin resté au sol derrière eux est recouvert de sol propre. Sur The Skeld : le tas de la réserve (conteneurs, caisses, bidon) et les moteurs (console du carburant). Sur MIRA HQ : les étagères, cartons et caisses de la réserve, les cloisons du réacteur, les poteaux et l'engin de l'aire de lancement, les bureaux des communications, la borne et un bureau du bureau (office). Sur Polus : les tas de caisses et de bidons au pied de la rampe du vaisseau (et les bords de la rampe, qui faisaient un couloir de 2 m), le gros rocher (en tranches qui suivent sa silhouette) ; le sol de Polus, fait d'aplats, est recouvert d'une seule couleur prise dans le dessin. Sur The Airship : le tas d'or de la chambre forte (un monticule en trois étages qui refait son dessin vu de face) ; dans la soute, la caisse au filet du milieu, la grande pile de caisses sous son filet, les valises (un socle bas qui suit leur collision, peint de leur dessin vu de dessus) et le coffre jaune ; dans la salle de la plateforme mobile, des garde-corps bas peints au palier gauche, à la place de murs de 2 m. Sur The Fungle : l'étagère du milieu de la réserve et les objets posés dehors (plaques de métal, rochers, cristaux, champignons lumineux, branche échouée, objets de la plage), qui étaient des blocs verts de 2 m, deviennent des volumes bas peints de leur dessin. |
+| `ModelesDeCartes` | `true` | Utilise un modèle de carte retravaillé dans Blender sur ce PC (`BepInEx/AmongUs3D-modeles/<carte>.au3m`), s'il existe, à la place de la construction automatique (voir `blender/LISEZMOI.md`). |
 | `Relief` | `true` | Niveaux du terrain sur The Fungle ; `false` = carte plate. |
 | `AntiCrenelage` | `4` | Lissage des bords de la 3D (0, 2, 4 ou 8) ; à baisser si le jeu rame. |
 | `OmbresAuSol` | `true` | Ombre ronde sous les personnages. |
@@ -193,7 +214,13 @@ Le journal est **`BepInEx/LogOutput.log`**. **F9** y écrit un diagnostic comple
   Un chapeau ou une visière animés restent figés sur une image.
 - Pas de plafond en plein air (Polus, The Fungle) : au-dessus des murs, c'est la couleur de fond.
 - The Fungle : la falaise est une pente raide sur laquelle son dessin est étiré, pas encore une paroi verticale.
-- Les murs ne suivent pas les plateformes mobiles (The Airship).
+- Les murs ne suivent pas les plateformes mobiles (The Airship). Dans la salle de la plateforme, la fosse n'est pas
+  creusée, et le palier droit reste entre deux murs : celui du sud est une forme de vision du jeu, qui cache l'étage du
+  bas depuis le palier.
+- Dans la soute de The Airship, les valises adossées au mur sud ne montrent leur dessin que sur leur dessus : le jeu ne
+  dessine que leurs faces tournées vers ce mur, et on les voit de dos. Les deux caisses posées devant les casiers du
+  nord-est font partie du mur nord : des blocs de sa hauteur.
+- Les portes vues par la tranche en 2D (passage est-ouest) sont des panneaux gris unis.
 
 ---
 
@@ -204,6 +231,9 @@ Prérequis : [SDK .NET 8 ou plus récent](https://dotnet.microsoft.com/download)
 ```bash
 dotnet build AmongUs3D.csproj -c Release
 ```
+
+Les corrections des cartes (`blender/cartes/*.json`) sont intégrées à la DLL ; pour en préparer de nouvelles avec
+Blender, voir [`blender/LISEZMOI.md`](blender/LISEZMOI.md).
 
 La compilation télécharge les bibliothèques officielles du jeu (flux `nuget.bepinex.dev`). La DLL est dans
 `bin/Release/net6.0/AmongUs3D.dll`.
@@ -244,6 +274,9 @@ dotnet run --project tests/AmongUs3D.Tests.csproj -c Release
 Mod de fan, sous licence [MIT](LICENSE). This mod is not affiliated with Among Us or Innersloth LLC, and the
 content contained therein is not endorsed or otherwise sponsored by Innersloth LLC. Portions of the materials
 contained herein are property of Innersloth LLC. © Innersloth LLC.
+
+Comme le demande la [politique des mods d'Innersloth](https://www.innersloth.com/among-us-mod-policy/), le mod affiche
+le tampon des mods d'Among Us, en haut à droite du jeu.
 
 À ne pas confondre avec *Among Us 3D*, le jeu officiel séparé d'Innersloth et Schell Games : ce mod transforme
 le Among Us classique.

@@ -7,7 +7,7 @@ namespace AmongUs3D
     /// Chef d'orchestre : décide quand la vue 3D est active, construit la carte 3D,
     /// et met à jour caméras, murs, personnages, sol et mini-carte à chaque image.
     /// </summary>
-    internal sealed class View3D
+    internal sealed partial class View3D
     {
         public static View3D Instance { get; private set; }
 
@@ -114,6 +114,7 @@ namespace AmongUs3D
         {
             _inventory.Update(Time.unscaledDeltaTime, _layer3D, _layerMini);
             HandleHotkeys();
+            if (ModConfig.TestTools.Value) PilotTick(); // essais pilotés par fichier, sans souris ni clavier
 
             _local = Game.LocalPlayer;
             try { _main = Camera.main; } catch { _main = null; }
@@ -313,8 +314,20 @@ namespace AmongUs3D
             try
             {
                 string file = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "AmongUs3D-test.txt");
-                if (!System.IO.File.Exists(file)) return;
-                string[] w = System.IO.File.ReadAllText(file).Trim().Split(' ');
+                if (System.IO.File.Exists(file)) RunTestLine(System.IO.File.ReadAllText(file));
+            }
+            catch (Exception e)
+            {
+                AmongUs3DPlugin.Logger.LogWarning("Outil de test : " + e.Message);
+            }
+        }
+
+        /// <summary>Une ligne de l'outil de mise au point (fichier AmongUs3D-test.txt ou pilote des essais).</summary>
+        private static void RunTestLine(string line)
+        {
+            try
+            {
+                string[] w = line.Trim().Split(' ');
                 var inv = System.Globalization.CultureInfo.InvariantCulture;
                 if (w.Length == 3 && w[0] == "tp"
                     && float.TryParse(w[1], System.Globalization.NumberStyles.Float, inv, out float x)
@@ -344,11 +357,33 @@ namespace AmongUs3D
                             $"DESSIN|{path}|{(r.sprite != null ? r.sprite.name : "-")}|{mn.x:0.00},{mn.y:0.00} -> {mx.x:0.00},{mx.y:0.00}|ordre={r.sortingOrder} z={r.transform.position.z:0.000}|actif={r.enabled && r.gameObject.activeInHierarchy}|collision={(col != null ? col.GetIl2CppType().Name : "-")}|sol={(Instance != null && Instance._walls.HidesOnGround(r) ? "retiré" : "gardé")}"));
                     }
                 }
-                else if (w.Length == 2 && w[0] == "sol" && w[1] == "png")
+                else if (w.Length >= 2 && w[0] == "sol" && w[1] == "png")
                 {
-                    // les deux images de la carte vue de dessus (entière / sol seul), pour comparer
-                    string dir = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "AmongUs3D-captures");
-                    Instance?._rig?.DumpFloorTextures(dir);
+                    // les deux images de la carte vue de dessus (entière / sol seul), pour comparer ; "sol png nom" les nomme
+                    string dir = CaptureFolder();
+                    Instance?._rig?.DumpFloorTextures(dir, w.Length >= 3 ? w[2] : null);
+                }
+                else if (w.Length == 4 && w[0] == "maillages"
+                         && float.TryParse(w[1], System.Globalization.NumberStyles.Float, inv, out float mx)
+                         && float.TryParse(w[2], System.Globalization.NumberStyles.Float, inv, out float my)
+                         && float.TryParse(w[3], System.Globalization.NumberStyles.Float, inv, out float mr))
+                {
+                    // "maillages x y r" : les morceaux 3D (murs, fenêtres, dessus...) autour d'un point
+                    Instance?._walls.DumpMeshesNear(mx, my, mr);
+                    AmongUs3DPlugin.Logger.LogInfo("Outil de test : fin de la liste des maillages.");
+                }
+                else if (w.Length >= 2 && w[0] == "modele" && w[1] == "exporter")
+                {
+                    // "modele exporter [ppu]" : la scène 3D construite + la carte vue de dessus, pour la retravailler dans Blender
+                    Instance?.ExportModelFiles(w.Length >= 3 && int.TryParse(w[2], out int ppu) ? ppu : 48);
+                }
+                else if (w.Length == 1 && w[0] == "salles")
+                {
+                    // toutes les salles de la carte (centre et taille de leur zone), pour en faire le tour
+                    foreach (var room in Game.Rooms())
+                        AmongUs3DPlugin.Logger.LogInfo(FormattableString.Invariant(
+                            $"SALLE|{room.Name}|{room.Center.x:0.00}|{room.Center.y:0.00}|{room.Size.x:0.00}|{room.Size.y:0.00}"));
+                    AmongUs3DPlugin.Logger.LogInfo("Outil de test : fin de la liste des salles.");
                 }
                 else if (w.Length == 2 && w[0] == "calage")
                 {
@@ -387,11 +422,50 @@ namespace AmongUs3D
             Game.Notify($"Sensibilité de la caméra : {percent} %");
         }
 
+        /// <summary>
+        /// Outil de modélisation (OutilsDeTest) : enregistre dans BepInEx/AmongUs3D-modeles la scène 3D construite
+        /// (carte-procedural.au3m, formes seulement) et la carte vue de dessus (carte-carte.png, carte-sol.png), avec
+        /// leur cadrage (carte.json). Ces images viennent du jeu installé : elles restent sur ce PC, jamais publiées.
+        /// </summary>
+        private void ExportModelFiles(int ppu)
+        {
+            try
+            {
+                if (!_active || _rig == null) { AmongUs3DPlugin.Logger.LogInfo("Outil de test : vue 3D inactive, rien exporté."); return; }
+                if (!_walls.ModelBounds(out float x0, out float y0, out float x1, out float y1)) return;
+                x0 -= 2f; y0 -= 2f; x1 += 2f; y1 += 2f;
+                ppu = Math.Max(8, Math.Min(128, ppu));
+                string dir = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "AmongUs3D-modeles");
+                System.IO.Directory.CreateDirectory(dir);
+                string kind = _walls.Kind.ToString().ToLowerInvariant();
+                int meshes = _walls.ExportModel(System.IO.Path.Combine(dir, kind + "-procedural.au3m"));
+                _rig.SaveMapImage(x0, y0, x1, y1, ppu, _proxies, _walls, false, System.IO.Path.Combine(dir, kind + "-carte.png"));
+                _rig.SaveMapImage(x0, y0, x1, y1, ppu, _proxies, _walls, true, System.IO.Path.Combine(dir, kind + "-sol.png"));
+                int w = Math.Max(16, Math.Min(8192, (int)MathF.Ceiling((x1 - x0) * ppu)));
+                int h = Math.Max(16, Math.Min(8192, (int)MathF.Ceiling((y1 - y0) * ppu)));
+                string json = FormattableString.Invariant(
+                    $"{{\"carte\": \"{_walls.Kind}\", \"x0\": {x0:0.###}, \"y0\": {y0:0.###}, \"x1\": {x1:0.###}, \"y1\": {y1:0.###}, \"largeur\": {w}, \"hauteur\": {h}, \"hauteurMurs\": {ModConfig.WallHeight.Value:0.###}, \"yeux\": {ModConfig.EyeHeight.Value:0.###}, \"maillages\": {meshes}}}");
+                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, kind + ".json"), json);
+                AmongUs3DPlugin.Logger.LogInfo($"Outil de test : modèle exporté ({meshes} maillages, image {w} x {h}) dans {dir}");
+            }
+            catch (Exception e)
+            {
+                AmongUs3DPlugin.Logger.LogWarning("Outil de test : export du modèle impossible : " + e);
+            }
+        }
+
+        /// <summary>
+        /// Dossier des captures d'écran : BepInEx/AmongUs3D-captures, ou BepInEx/AmongUs3D-essais quand les outils de test
+        /// sont activés (les photos des essais ne se mélangent pas à celles du joueur).
+        /// </summary>
+        private static string CaptureFolder() =>
+            System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, ModConfig.TestTools.Value ? "AmongUs3D-essais" : "AmongUs3D-captures");
+
         private static void TakeScreenshot()
         {
             try
             {
-                string dir = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "AmongUs3D-captures");
+                string dir = CaptureFolder();
                 System.IO.Directory.CreateDirectory(dir);
                 string file = System.IO.Path.Combine(dir, "capture-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".png");
                 ScreenCapture.CaptureScreenshot(file);

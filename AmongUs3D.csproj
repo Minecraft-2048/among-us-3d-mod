@@ -7,7 +7,10 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <DebugType>embedded</DebugType>
-    <Version>1.4.1</Version>
+    <!-- Les informations de débogage ne gardent pas le chemin du dossier de ce PC -->
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
+    <Version>1.5.1</Version>
     <Description>Vue 3D à la première personne pour Among Us (Windows + Android/Starlight)</Description>
     <Authors>AmongUs3D</Authors>
     <!-- Pas de code unsafe. Un seul appel natif, propre à Windows (KeyHints : disposition du clavier, via user32),
@@ -22,6 +25,11 @@
 
   <ItemGroup>
     <Compile Include="src/**/*.cs" />
+    <!-- Corrections des cartes préparées dans Blender : contours et hauteurs seulement (aucune image ni aucun modèle du jeu) -->
+    <EmbeddedResource Include="blender/cartes/*.json" LogicalName="AmongUs3D.Cartes.%(Filename).json" />
+    <!-- Objets 3D et textures originaux (formes simples, textures dessinées pour le mod) posés par ces corrections -->
+    <EmbeddedResource Include="blender/objets/*.au3m" LogicalName="AmongUs3D.Objets.%(Filename).au3m" />
+    <EmbeddedResource Include="blender/textures/*.png" LogicalName="AmongUs3D.Textures.%(Filename).png" />
   </ItemGroup>
 
   <!--

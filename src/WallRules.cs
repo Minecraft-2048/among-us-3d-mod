@@ -13,7 +13,7 @@ namespace AmongUs3D
     internal static class WallRules
     {
         // Nature d'un morceau (mêmes valeurs que dans WallSystem).
-        public const int Hidden = 0, Low = 1, Face = 2, Tall = 3, Bump = 4;
+        public const int Hidden = 0, Low = 1, Face = 2, Tall = 3, Bump = 4, Window = 5, Ledge = 6;
 
         public struct Piece
         {
@@ -23,6 +23,7 @@ namespace AmongUs3D
 
         private const float Probe = 0.12f;       // distance des points testés de part et d'autre d'un morceau
         private const float WallReach = 3f;      // un mur "vision" plus loin que cela, derrière, n'est plus "ce mur"
+        public const float MaxGap = 2.5f;        // plus long trou bouché dans un mur droit, en plein air
         private static readonly float Cos15 = MathF.Cos(15f * M.Deg2Rad), Cos25 = MathF.Cos(25f * M.Deg2Rad), Cos40 = MathF.Cos(40f * M.Deg2Rad);
         // Trois directions quelconques (unitaires) : on vote, pour qu'un rayon passant par un sommet ne trompe pas.
         private static readonly float[] RayX = { 0.99991f, -0.20552f, -0.82432f }, RayY = { 0.01370f, 0.97865f, -0.56610f };
@@ -114,7 +115,11 @@ namespace AmongUs3D
         /// celles qui prolongent un mur (trou dans un mur droit), et les côtés entiers de salle (entre deux coins
         /// rentrants) derrière lesquels le premier obstacle est un mur "vision". Renvoie le nombre de morceaux changés.
         /// </summary>
-        public static int CompleteWalls(Piece[] c, bool closed, List<WallSeg> vision, List<WallSeg> physical)
+        /// <param name="gapsOnly">
+        /// carte en plein air (Polus) : seuls les trous d'un mur droit, pris entre deux morceaux de mur alignés et pas plus
+        /// longs que <see cref="MaxGap"/> (fenêtres d'un couloir), sont bouchés ; un contour bas y est sinon un rocher.
+        /// </param>
+        public static int CompleteWalls(Piece[] c, bool closed, List<WallSeg> vision, List<WallSeg> physical, bool gapsOnly = false)
         {
             int n = c.Length, total = 0;
             for (int pass = 0; pass < 4 && n > 0; pass++)
@@ -140,6 +145,14 @@ namespace AmongUs3D
 
                     // 1) Prolonge un mur : un voisin aligné est un mur. Aucun besoin de savoir de quel côté on marche.
                     int na = Neighbour(c, closed, first - 1, dx, dy), nb = Neighbour(c, closed, last + 1, dx, dy);
+                    if (gapsOnly)
+                    {
+                        // fenêtre : appui et linteau, on voit toujours au travers comme en 2D
+                        if (na != NearWallAligned || nb != NearWallAligned || len > MaxGap) continue;
+                        for (int q = first; q <= last; q++) c[q].Kind = Window;
+                        changed += m;
+                        continue;
+                    }
                     bool tall = na == NearWallAligned || nb == NearWallAligned;
 
                     // 2) Côté de salle entre deux coins de mur : un mur "vision" est le premier obstacle, d'un côté ou de l'autre.

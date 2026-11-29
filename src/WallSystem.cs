@@ -44,6 +44,7 @@ namespace AmongUs3D
             public Il2CppStructArray<Vector2> Uvs;
             public bool UvFresh;
             public byte[] A; // opacité de chaque sommet (pièces de sol fondues sur les bords), sinon opaque
+            public bool Replaced; // construit automatiquement mais remplacé par le modèle Blender de la carte
         }
 
         private struct Poly
@@ -79,7 +80,7 @@ namespace AmongUs3D
         }
 
         // Nature d'un morceau de collision physique.
-        private const int Hidden = WallRules.Hidden, Low = WallRules.Low, Face = WallRules.Face, Tall = WallRules.Tall;
+        private const int Hidden = WallRules.Hidden, Low = WallRules.Low, Face = WallRules.Face, Tall = WallRules.Tall, Ledge = WallRules.Ledge;
 
         private sealed class Edge
         {
@@ -113,6 +114,7 @@ namespace AmongUs3D
         private readonly List<WallSeg> _segments = new List<WallSeg>();   // murs "vision" (ligne de vue)
         private readonly List<WallSeg> _solidSegs = new List<WallSeg>();  // murs physiques (caméra 3e personne)
         private readonly List<(float X, float Y, int Owner)> _visionEnds = new List<(float, float, int)>(); // bouts des murs "vision" ouverts
+        private readonly List<(Collider2D Col, Poly P)> _lidLoops = new List<(Collider2D, Poly)>(); // contours "vision" fermés (couvercles)
         private readonly Builder _b = new Builder(), _bt = new Builder();
         private Terrain _terrain = Terrain.Flat;
         /// <summary>Relief de la carte (plat sauf sur The Fungle).</summary>
@@ -194,6 +196,7 @@ namespace AmongUs3D
                         _visionEnds.Add((p.X[0], p.Y[0], owner));
                         _visionEnds.Add((p.X[p.X.Length - 1], p.Y[p.X.Length - 1], owner));
                     }
+                    if (!door && (p.Closed || IsLoop(p))) _lidLoops.Add((c, p));
                     if (_terrain.Active && !door)
                         AddWallOnRelief(p, trim, wallH, owner);
                     else if (trim && !door)
@@ -224,10 +227,14 @@ namespace AmongUs3D
             }
 
             int patches = BuildGroundPatches(layer);
+            int modelMeshes = LoadModel(layer);
+            int corrections = modelMeshes > 0 ? 0 : ApplyCorrections(layer);
             _lightDirty = true;
             Summary = $"{walls} murs ({doors} portes, {doorPanels} dressées), {detail}, {_groundHide.Count} dessins retirés du sol, " +
                       $"{patches} ombres sous les meubles dessinés dans le sol, {_segments.Count} segments, carte={kind}, " +
-                      $"triggers inclus={_includeTriggers} ({wallTriggers}/{wallCount}), calques murs={U.MaskToNames(wallMask)}, physiques={U.MaskToNames(obstacleMask)}";
+                      $"triggers inclus={_includeTriggers} ({wallTriggers}/{wallCount}), calques murs={U.MaskToNames(wallMask)}, physiques={U.MaskToNames(obstacleMask)}" +
+                      (modelMeshes > 0 ? $", modèle Blender : {modelMeshes} maillages" : "") +
+                      (corrections > 0 ? $", corrections Blender : {corrections}" : "");
             AmongUs3DPlugin.Logger.LogInfo("Carte 3D construite : " + Summary);
         }
 
@@ -560,6 +567,10 @@ namespace AmongUs3D
         private const float NearTall = 0.40f;   // tout près d'un mur "vision" : c'est le pied de ce mur
         private const float MinFace = 0.25f;
         private const float SkinOffset = 0.02f; // le dessin est posé juste devant son support opaque
+        private const float WindowSill = 0.15f, WindowLintel = 0.55f; // appui et linteau des fenêtres (part de la hauteur des murs)
+        private const float LedgeMinDepth = 1.1f;  // face plus profonde : peut-être un meuble posé devant le mur
+        private const float LedgeMinRun = 0.5f;    // ... large d'au moins cela
+        private const float MaxLidArea = 40f;      // plus grand bloc couvert (au-delà : une zone entière, pas un bloc)
 
         private string BuildSolids(List<Collider2D> colliders, int obstacleMask, MapKind kind, float wallH, float obstacleH,
                                    Color wallColor, Color obstacleColor, int layer)
@@ -664,6 +675,43 @@ namespace AmongUs3D
             float defaultFace = M.Clamp(Geo.Median(measured, 1f), 0.5f, maxFace);
             foreach ((Edge e, int k) in pendingDefault) e.D[k] = defaultFace;
 
+            // ---- meuble en saillie contre un mur (lit de l'infirmerie de The Airship, tas de caisses de la réserve de Polus...) :
+            //      une face bien plus profonde que celles des murs, dont le contour repart vers le mur à ses deux bouts, n'est pas
+            //      la façade d'un mur mais l'avant d'un meuble posé contre lui (voir BuildLedges).
+            float ledgeMin = MathF.Max(LedgeMinDepth, 1.4f * defaultFace);
+            var chainPieces = new List<(Edge E, int K)>();
+            foreach (Solid s in solids)
+            {
+                if (s.ShortLayer) continue;
+                for (int ci = 0; ci < s.ChainStart.Count; ci++)
+                {
+                    chainPieces.Clear();
+                    for (int ei = s.ChainStart[ci]; ei < s.ChainStart[ci] + s.ChainCount[ci]; ei++)
+                        for (int k = 0; k < s.Edges[ei].Kind.Length; k++) chainPieces.Add((s.Edges[ei], k));
+                    int n = chainPieces.Count;
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (!DeepFace(chainPieces[i])) continue;
+                        int j = i;
+                        float runLen = PieceLength(chainPieces[i]);
+                        while (j + 1 < n && DeepFace(chainPieces[j + 1])) { j++; runLen += PieceLength(chainPieces[j]); }
+                        PieceEnds(chainPieces[i].E, chainPieces[i].K, out float sx, out float sy, out _, out _);
+                        PieceEnds(chainPieces[j].E, chainPieces[j].K, out _, out _, out float ex, out float ey);
+                        // le contour arrive du nord avant la suite et y repart après (ou un mur "vision" monte juste à côté)
+                        bool upA = i > 0 && StartY(chainPieces[i - 1]) > sy + 0.2f || VisionNorth(sx, sy);
+                        bool upB = j + 1 < n && EndY(chainPieces[j + 1]) > ey + 0.2f || VisionNorth(ex, ey);
+                        if (upA && upB && runLen >= LedgeMinRun)
+                            for (int q = i; q <= j; q++) chainPieces[q].E.Kind[chainPieces[q].K] = Ledge;
+                        i = j;
+                    }
+                }
+            }
+
+            bool DeepFace((Edge E, int K) p) => p.E.Kind[p.K] == Face && p.E.D[p.K] >= ledgeMin;
+            static float PieceLength((Edge E, int K) p) => p.E.Len / p.E.Kind.Length;
+            static float StartY((Edge E, int K) p) { PieceEnds(p.E, p.K, out _, out float y0, out _, out _); return y0; }
+            static float EndY((Edge E, int K) p) { PieceEnds(p.E, p.K, out _, out _, out _, out float y1); return y1; }
+
             // ---- petits meubles (chaises, pupitres...) : repérés avant que la règle suivante ne les prenne pour des murs
             MarkFurniture(solids, 2.5f);
 
@@ -701,8 +749,10 @@ namespace AmongUs3D
             // ---- murs restés bas à compléter, objets bas adossés à un mur (réglage MursComplets)
             bool props = ModConfig.Decor3D.Value;
             int completed = 0, bumps = 0;
-            // En plein air (Polus, The Fungle) un contour bas est un rocher ou un bord de falaise, pas un mur à compléter.
-            if (ModConfig.CompleteWalls.Value && indoor)
+            // En plein air (Polus, The Fungle) un contour bas est un rocher ou un bord de falaise, pas un mur à compléter :
+            // sur Polus, seuls les trous d'un mur droit (fenêtres des couloirs couverts) sont bouchés.
+            bool gapsOnly = !indoor && kind == MapKind.Polus;
+            if (ModConfig.CompleteWalls.Value && (indoor || gapsOnly))
             {
                 var scanned = new List<WallSeg>();
                 foreach (WallSeg sg in _segments)
@@ -714,8 +764,8 @@ namespace AmongUs3D
                     {
                         WallRules.Piece[] chain = ToChain(s, ci);
                         if (chain.Length == 0) continue;
-                        completed += WallRules.CompleteWalls(chain, s.ChainClosed[ci], scanned, physical);
-                        if (props && obstacleH > 0.01f)
+                        completed += WallRules.CompleteWalls(chain, s.ChainClosed[ci], scanned, physical, gapsOnly);
+                        if (props && obstacleH > 0.01f && !gapsOnly)
                         {
                             if (s.BumpX == null) { s.BumpX = new List<List<float>>(); s.BumpY = new List<List<float>>(); }
                             WallRules.FindBumps(chain, s.ChainClosed[ci], physical, s.BumpX, s.BumpY);
@@ -743,7 +793,7 @@ namespace AmongUs3D
             if (ModConfig.DumpGeometry.Value) DumpPieces(solids);
 
             // ---- maillages
-            int tallCount = 0, faceCount = 0, lowCount = 0, furniture = 0;
+            int tallCount = 0, faceCount = 0, lowCount = 0, furniture = 0, windows = 0, ledges = 0, caps = 0;
             _propCounts.Clear();
             _emergencySolid = props && solids.Exists(x => x.Furniture && NameOf(x).IndexOf("emergency", StringComparison.OrdinalIgnoreCase) >= 0);
             var runX = new List<float>();
@@ -782,13 +832,28 @@ namespace AmongUs3D
                     if (Commit(_b, s.Col, obstacleColor, layer, false, "AU3D_Muret", false) != null) lowCount++;
                 }
 
+                // fenêtres (trous d'un mur droit, en plein air) : appui et linteau, on voit dehors par l'ouverture
+                _b.Clear();
+                int windowOwner = _meshes.Count;
+                foreach (Edge e in s.Edges)
+                    EmitRuns(e, runX, runY, kd => kd == WallRules.Window,
+                             () =>
+                             {
+                                 WallGeometry.AddWindowStrips(runX, runY, WindowSill * wallH, WindowLintel * wallH, wallH, 0.5f, windowOwner,
+                                                              _b.X, _b.Y, _b.Z, _b.Shade, _b.Tris, null);
+                                 windows++;
+                             });
+                Commit(_b, s.Col, wallColor, layer, false, "AU3D_Fenetre", false);
+
                 // objets adossés à un mur : leur contour refermé, en volume
                 if (s.BumpX != null)
                     for (int bi = 0; bi < s.BumpX.Count; bi++)
                         if (BuildProp(s.Col, "", s.BumpX[bi], s.BumpY[bi], true, kind, obstacleH, obstacleColor, layer)) { furniture++; bumps++; }
 
-                // dessin du mur redressé à la verticale
+                // dessin du mur redressé à la verticale, et dessus du mur jusqu'au mur "vision" : vu d'en haut (3e personne
+                // sans plafond), on ne voit plus ce dessin couché au sol entre la façade et l'arrière du mur
                 _bt.Clear();
+                _b.Clear();
                 foreach (Edge e in s.Edges)
                 {
                     int n = e.Kind.Length;
@@ -808,16 +873,139 @@ namespace AmongUs3D
                         int t1 = _bt.Vertex(x1 + ox, y1 + oy, -d1, 1f, x1, y1 + d1);
                         _bt.Quad(b0, t0, b1, t1);
                         faceCount++;
+                        // on doit marcher devant la façade (sinon c'est un passage pris pour un mur : pas de dessus)
+                        if (!WallRules.Walkable((x0 + x1) * 0.5f + nx * 0.12f, (y0 + y1) * 0.5f + ny * 0.12f, physical)) continue;
+                        _b.Quad(_b.Vertex(x0, y0, -wallH, 0.86f, x0, y0), _b.Vertex(x0, y0 + d0, -wallH, 0.86f, x0, y0 + d0),
+                                _b.Vertex(x1, y1, -wallH, 0.86f, x1, y1), _b.Vertex(x1, y1 + d1, -wallH, 0.86f, x1, y1 + d1));
+                        caps++;
                     }
                 }
                 Commit(_bt, s.Col, U.Col(1f, 1f, 1f), layer, false, "AU3D_Face", true, true);
+                Commit(_b, s.Col, wallColor, layer, false, "AU3D_DessusMur", false);
+
+                // tas posés contre un mur : bloc bas peint avec le dessin du jeu
+                ledges += BuildLedges(s, maxFace, physical, wallColor, layer);
             }
 
             int joins = ModConfig.CompleteWalls.Value && solids.Count > 0 ? BuildJoins(runSegs, solids[0].Col, wallH, wallColor, layer) : 0;
+            int lids = _terrain.Active ? 0 : BuildLids(physical, wallH, layer);
 
-            return $"{tallCount} murs physiques, {faceCount} faces redressées (hauteur type {defaultFace:0.00}), " +
+            return $"{tallCount} murs physiques, {faceCount} faces redressées (hauteur type {defaultFace:0.00}, {caps} avec un dessus), " +
                    $"{lowCount + lowObstacles} murets, {furniture} meubles" + PropSummary() +
-                   $", {completed} morceaux de mur complétés, {bumps} objets adossés, {joins} raccords";
+                   $", {completed} morceaux de mur complétés, {windows} fenêtres, {ledges} morceaux de meubles contre un mur, {lids} blocs couverts, {bumps} objets adossés, {joins} raccords";
+        }
+
+        private static float LedgeHeight(float depth) => M.Clamp(0.32f * depth, 0.3f, 0.8f); // lit : 0,55 ; tas de caisses : 0,4 à 0,6
+
+        /// <summary>
+        /// Couvercle des blocs fermés par un mur "vision" où l'on ne marche pas (blocs de mur, tas d'or de la chambre forte de
+        /// The Airship, caisses...) : posé en haut des murs et peint avec le dessin du jeu, qui montre justement le dessus du
+        /// bloc. Vu d'en haut, on ne voit plus un caisson vide avec ce dessin couché au fond. Renvoie le nombre de couvercles.
+        /// </summary>
+        private int BuildLids(List<WallSeg> physical, float wallH, int layer)
+        {
+            int count = 0;
+            var xs = new List<float>();
+            var ys = new List<float>();
+            var tris = new List<int>();
+            foreach ((Collider2D col, Poly p) in _lidLoops)
+            {
+                xs.Clear(); ys.Clear(); tris.Clear();
+                int n = p.X.Length;
+                if (!p.Closed && n > 1 && SamePoint(p.X[0], p.Y[0], p.X[n - 1], p.Y[n - 1])) n--; // point de fermeture répété
+                if (n < 3) continue;
+                for (int i = 0; i < n; i++) { xs.Add(p.X[i]); ys.Add(p.Y[i]); }
+                float area = MathF.Abs(Geo.SignedArea(xs, ys));
+                if (area < 0.05f || area > MaxLidArea || !Geo.Triangulate(xs, ys, tris)) continue;
+                // un point bien à l'intérieur (centre du plus grand triangle) : si l'on y marche, c'est une salle, pas un bloc
+                int best = 0;
+                float bestArea = -1f;
+                for (int t = 0; t < tris.Count; t += 3)
+                {
+                    int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                    float ta = MathF.Abs((xs[b] - xs[a]) * (ys[c] - ys[a]) - (xs[c] - xs[a]) * (ys[b] - ys[a]));
+                    if (ta > bestArea) { bestArea = ta; best = t; }
+                }
+                float cx = (xs[tris[best]] + xs[tris[best + 1]] + xs[tris[best + 2]]) / 3f;
+                float cy = (ys[tris[best]] + ys[tris[best + 1]] + ys[tris[best + 2]]) / 3f;
+                if (WallRules.Walkable(cx, cy, physical)) continue;
+                _bt.Clear();
+                for (int i = 0; i < n; i++) _bt.Vertex(xs[i], ys[i], -wallH - SkinOffset, 0.9f, xs[i], ys[i]);
+                _bt.Tris.AddRange(tris);
+                if (Commit(_bt, col, U.Col(1f, 1f, 1f), layer, false, "AU3D_Couvercle", true, true) != null) count++;
+            }
+            return count;
+        }
+
+        /// <summary>Vrai si un mur "vision" monte vers le nord tout près de (x, y) (meuble calé dans un coin).</summary>
+        private bool VisionNorth(float x, float y)
+        {
+            const float tol = 0.15f;
+            foreach (WallSeg s in _segments)
+            {
+                if (!_meshes[s.owner].Scan) continue;
+                float dx = s.bx - s.ax, dy = s.by - s.ay;
+                if (MathF.Abs(dy) < 2f * MathF.Abs(dx)) continue; // pas assez vertical
+                float lo = MathF.Min(s.ay, s.by), hi = MathF.Max(s.ay, s.by);
+                if (hi < y + 0.3f || lo > y + 0.2f) continue;
+                float t = MathF.Abs(dy) < 1e-6f ? 0f : M.Clamp01((y - s.ay) / dy);
+                if (MathF.Abs(s.ax + dx * t - x) < tol) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Tas posé contre un mur (morceaux <see cref="Ledge"/>) : bloc de hauteur h qui va du bord praticable jusqu'au
+        /// mur "vision" (distance d). Le dessin du jeu montre l'avant du tas de y à y+h, puis son dessus de y+h à y+d :
+        /// l'avant et le dessus du bloc sont peints avec ces deux bandes, et le tas ne reste plus à plat sur le sol.
+        /// Renvoie le nombre de morceaux construits.
+        /// </summary>
+        private int BuildLedges(Solid s, float maxFace, List<WallSeg> physical, Color wallColor, int layer)
+        {
+            _b.Clear();
+            _bt.Clear();
+            int count = 0;
+            foreach (Edge e in s.Edges)
+            {
+                int n = e.Kind.Length;
+                if (n == 0) continue;
+                float nx = (e.By - e.Ay) / e.Len, ny = -(e.Bx - e.Ax) / e.Len; // normale côté sud (côté praticable)
+                if (ny > 0f) { nx = -nx; ny = -ny; }
+                float ox = nx * SkinOffset, oy = ny * SkinOffset;
+                float shade = 0.72f + 0.28f * MathF.Abs(nx * -0.4472136f + ny * 0.8944272f);
+                for (int k = 0; k < n; k++)
+                {
+                    if (e.Kind[k] != Ledge) continue;
+                    PieceEnds(e, k, out float x0, out float y0, out float x1, out float y1);
+                    float d0 = ScanNorth(x0, y0, maxFace, physical), d1 = ScanNorth(x1, y1, maxFace, physical);
+                    if (d0 <= 0f) d0 = e.D[k];
+                    if (d1 <= 0f) d1 = e.D[k];
+                    float h0 = LedgeHeight(d0), h1 = LedgeHeight(d1);
+
+                    // support opaque : l'avant, et les bouts d'une suite de morceaux
+                    _b.Quad(_b.Vertex(x0, y0, 0f, shade * 0.62f, x0, y0), _b.Vertex(x0, y0, -h0, shade, x0, y0),
+                            _b.Vertex(x1, y1, 0f, shade * 0.62f, x1, y1), _b.Vertex(x1, y1, -h1, shade, x1, y1));
+                    if (k == 0 || e.Kind[k - 1] != Ledge) EndCap(x0, y0, d0, h0);
+                    if (k == n - 1 || e.Kind[k + 1] != Ledge) EndCap(x1, y1, d1, h1);
+
+                    // avant peint (de y à y+h), puis dessus peint (de y+h à y+d), posé contre le mur
+                    _bt.Quad(_bt.Vertex(x0 + ox, y0 + oy, 0f, 1f, x0, y0), _bt.Vertex(x0 + ox, y0 + oy, -h0, 1f, x0, y0 + h0),
+                             _bt.Vertex(x1 + ox, y1 + oy, 0f, 1f, x1, y1), _bt.Vertex(x1 + ox, y1 + oy, -h1, 1f, x1, y1 + h1));
+                    _bt.Quad(_bt.Vertex(x0, y0, -h0 - SkinOffset, 1f, x0, y0 + h0), _bt.Vertex(x0, y0 + d0, -h0 - SkinOffset, 1f, x0, y0 + d0),
+                             _bt.Vertex(x1, y1, -h1 - SkinOffset, 1f, x1, y1 + h1), _bt.Vertex(x1, y1 + d1, -h1 - SkinOffset, 1f, x1, y1 + d1));
+                    count++;
+                }
+            }
+            if (count == 0) return 0;
+            Commit(_b, s.Col, wallColor, layer, false, "AU3D_TasSupport", false);
+            Commit(_bt, s.Col, U.Col(1f, 1f, 1f), layer, false, "AU3D_TasDessin", true, true);
+            return count;
+
+            void EndCap(float x, float y, float d, float h)
+            {
+                _b.Quad(_b.Vertex(x, y, 0f, 0.5f, x, y), _b.Vertex(x, y, -h, 0.75f, x, y),
+                        _b.Vertex(x, y + d, 0f, 0.5f, x, y + d), _b.Vertex(x, y + d, -h, 0.75f, x, y + d));
+            }
         }
 
         /// <summary>
@@ -1088,10 +1276,14 @@ namespace AmongUs3D
         /// Hauteur de la face d'un mur nord : distance, vers le nord, jusqu'au premier mur "vision",
         /// à condition qu'aucune autre collision physique ne se trouve avant (0 sinon).
         /// </summary>
-        private float ScanNorth(float px, float py, float max, List<WallSeg> physical)
+        private float ScanNorth(float px, float py, float max, List<WallSeg> physical) => ScanNorth(px, py, max, physical, out _, out _);
+
+        /// <param name="wx">direction (unitaire) du morceau de mur "vision" trouvé</param>
+        private float ScanNorth(float px, float py, float max, List<WallSeg> physical, out float wx, out float wy)
         {
             const float eps = 0.12f;
             float best = float.MaxValue;
+            wx = 1f; wy = 0f;
             for (int i = 0; i < _segments.Count; i++)
             {
                 WallSeg s = _segments[i];
@@ -1099,6 +1291,8 @@ namespace AmongUs3D
                 if (!(y > py + eps) || y >= best) continue;
                 if (!_meshes[s.owner].Scan) continue;
                 best = y;
+                float sx = s.bx - s.ax, sy = s.by - s.ay, sl = MathF.Sqrt(sx * sx + sy * sy);
+                if (sl > 1e-5f) { wx = sx / sl; wy = sy / sl; }
             }
             if (best - py > max) return 0f;
             for (int i = 0; i < physical.Count; i++)
@@ -1193,19 +1387,279 @@ namespace AmongUs3D
             // "Dynamique" = peut apparaître/disparaître (portes) : vérifié à chaque image, les autres de temps en temps.
             bool dynamic = door;
             bool scan = !door;
-            try
+            if (c == null) { dynamic = false; scan = false; } // modèle Blender : fixe, sans mur "vision"
+            else
             {
-                bool off = !c.enabled || (c.isTrigger && !_includeTriggers) || !c.gameObject.activeInHierarchy;
-                dynamic |= off;
-                scan &= !off;
+                try
+                {
+                    bool off = !c.enabled || (c.isTrigger && !_includeTriggers) || !c.gameObject.activeInHierarchy;
+                    dynamic |= off;
+                    scan &= !off;
+                }
+                catch { dynamic = true; scan = false; }
             }
-            catch { dynamic = true; scan = false; }
             wm.Dynamic = dynamic;
             wm.Scan = scan;
 
             _meshes.Add(wm);
             if (textured) _textured.Add(wm);
             return wm;
+        }
+
+        /// <summary>Emprise de tous les maillages 3D de la carte (pour cadrer son image vue de dessus).</summary>
+        public bool ModelBounds(out float minX, out float minY, out float maxX, out float maxY)
+        {
+            minX = minY = float.MaxValue;
+            maxX = maxY = float.MinValue;
+            foreach (WallMesh m in _meshes)
+            {
+                minX = MathF.Min(minX, m.MinX); minY = MathF.Min(minY, m.MinY);
+                maxX = MathF.Max(maxX, m.MaxX); maxY = MathF.Max(maxY, m.MaxY);
+            }
+            return _meshes.Count > 0;
+        }
+
+        /// <summary>
+        /// Outil de modélisation : enregistre tous les maillages 3D de la carte (format AU3M compressé, lu par
+        /// tools/blender) : nom, collision d'origine, nature, couleur, sommets (repère du mod : haut = -Z), ombrage,
+        /// coordonnées dans le dessin de la carte, couleurs propres, triangles. Aucune image du jeu n'y est mise.
+        /// </summary>
+#pragma warning disable CA1416 // outil de modélisation, sur PC seulement
+        public int ExportModel(string path)
+        {
+            int count = 0;
+            using (var file = System.IO.File.Create(path))
+            using (var gz = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionLevel.Optimal))
+            using (var w = new System.IO.BinaryWriter(gz))
+            {
+                w.Write(new[] { (byte)'A', (byte)'U', (byte)'3', (byte)'M' });
+                w.Write(1);
+                Str(Kind.ToString());
+                w.Write(_meshes.Count);
+                foreach (WallMesh m in _meshes)
+                {
+                    string name = "?", col = "";
+                    Vector3[] verts = null;
+                    int[] tris = null;
+                    try
+                    {
+                        name = m.Go.name;
+                        col = m.Col != null ? m.Col.gameObject.name : "";
+                        var v = m.Mesh.vertices;
+                        verts = new Vector3[v.Length];
+                        for (int i = 0; i < v.Length; i++) verts[i] = v[i];
+                        var tr = m.Mesh.triangles;
+                        tris = new int[tr.Length];
+                        for (int i = 0; i < tr.Length; i++) tris[i] = tr[i];
+                    }
+                    catch { verts = new Vector3[0]; tris = new int[0]; }
+                    Str(name);
+                    Str(col);
+                    byte flags = 0;
+                    if (m.ArtX != null) flags |= 1;
+                    if (m.ArtX != null && SafeMaterialIsGround(m)) flags |= 2;
+                    if (m.Dynamic) flags |= 4;
+                    if (m.Scan) flags |= 8;
+                    w.Write(flags);
+                    w.Write(m.R); w.Write(m.G); w.Write(m.B);
+                    int n = verts.Length;
+                    w.Write(n);
+                    for (int i = 0; i < n; i++) { w.Write(verts[i].x); w.Write(verts[i].y); w.Write(verts[i].z); }
+                    for (int i = 0; i < n; i++) w.Write(i < m.Shade.Length ? m.Shade[i] : 1f);
+                    if (m.ArtX != null)
+                        for (int i = 0; i < n; i++) { w.Write(m.ArtX[i]); w.Write(m.ArtY[i]); }
+                    bool own = m.CR != null;
+                    w.Write(own);
+                    if (own)
+                        for (int i = 0; i < n; i++) { w.Write(m.CR[i]); w.Write(m.CG[i]); w.Write(m.CB[i]); }
+                    bool alpha = m.A != null;
+                    w.Write(alpha);
+                    if (alpha) w.Write(m.A);
+                    w.Write(tris.Length);
+                    foreach (int i in tris) w.Write(i);
+                    count++;
+                }
+
+                void Str(string s)
+                {
+                    byte[] b = System.Text.Encoding.UTF8.GetBytes(s ?? "");
+                    w.Write(b.Length);
+                    w.Write(b);
+                }
+            }
+            return count;
+        }
+
+#pragma warning restore CA1416
+
+        private sealed class ModelMesh
+        {
+            public string Name, Collider;
+            public byte Flags;
+            public float R, G, B;
+            public float[] P, Shade, Art, Own;
+            public byte[] Alpha;
+            public int[] Tris;
+        }
+
+        /// <summary>
+        /// Modèle de la carte retravaillé dans Blender (BepInEx/AmongUs3D-modeles/&lt;carte&gt;.au3m, réglage ModelesDeCartes) :
+        /// il remplace tout ce que le mod a construit de fixe (murs, façades, meubles, ombres) ; les portes restent celles du
+        /// mod, ainsi que les collisions de la caméra et le sol. Renvoie le nombre de maillages chargés (0 sans modèle).
+        /// </summary>
+        private int LoadModel(int layer)
+        {
+            if (!ModConfig.MapModels.Value) return 0;
+            string path = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "AmongUs3D-modeles", Kind.ToString().ToLowerInvariant() + ".au3m");
+            if (!System.IO.File.Exists(path)) return 0;
+            List<ModelMesh> model;
+            try { model = ReadModel(path); }
+            catch (Exception e)
+            {
+                AmongUs3DPlugin.Logger.LogWarning("Modèle de carte illisible (construction automatique gardée) : " + path + " : " + e.Message);
+                return 0;
+            }
+
+            foreach (WallMesh m in _meshes)
+            {
+                if (m.Dynamic) continue; // portes, obstacles qui apparaissent : ceux du mod
+                m.Replaced = true;
+                m.Visible = false;
+                try { m.Go.SetActive(false); } catch { /* ignoré */ }
+            }
+            int count = 0;
+            foreach (ModelMesh mm in model)
+            {
+                if ((mm.Flags & 4) != 0) continue;
+                bool textured = (mm.Flags & 1) != 0 && mm.Art != null, groundArt = (mm.Flags & 2) != 0;
+                Builder b = textured ? _bt : _b;
+                b.Clear();
+                int n = mm.Shade.Length;
+                for (int i = 0; i < n; i++)
+                {
+                    float x = mm.P[3 * i], y = mm.P[3 * i + 1], z = mm.P[3 * i + 2];
+                    if (_terrain.Active) z += _terrain.Height(x, y); // Commit repose chaque sommet sur le relief
+                    b.Vertex(x, y, z, mm.Shade[i], textured ? mm.Art[2 * i] : x, textured ? mm.Art[2 * i + 1] : y);
+                    if (mm.Own != null)
+                        b.Rgb.Add(((uint)U.ToByte(mm.Own[3 * i]) << 16) | ((uint)U.ToByte(mm.Own[3 * i + 1]) << 8) | U.ToByte(mm.Own[3 * i + 2]));
+                }
+                b.Tris.AddRange(mm.Tris);
+                WallMesh wm = Commit(b, null, U.Col(mm.R, mm.G, mm.B), layer, false, mm.Name, textured, groundArt);
+                if (wm == null) continue;
+                if (mm.Alpha != null && mm.Alpha.Length == n)
+                {
+                    wm.A = mm.Alpha;
+                    if (_shadowMaterial == null)
+                    {
+                        Shader sh = Shader.Find("Sprites/Default");
+                        if (sh != null) _shadowMaterial = new Material(sh) { name = "AU3D_OmbreMeuble" };
+                    }
+                    try
+                    {
+                        MeshRenderer r = wm.Go.GetComponent<MeshRenderer>();
+                        if (_shadowMaterial != null) r.sharedMaterial = _shadowMaterial;
+                        r.sortingOrder = -29900;
+                    }
+                    catch { /* ordre par défaut */ }
+                }
+                count++;
+            }
+            _lightDirty = true;
+            AmongUs3DPlugin.Logger.LogInfo($"Modèle de carte chargé : {path} ({count} maillages)");
+            return count;
+        }
+
+#pragma warning disable CA1416 // modèles de carte : sur PC seulement
+        private static List<ModelMesh> ReadModel(string path)
+        {
+            using (var file = System.IO.File.OpenRead(path)) return ReadModel(file);
+        }
+
+        private static List<ModelMesh> ReadModel(System.IO.Stream file)
+        {
+            var list = new List<ModelMesh>();
+            using (var gz = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionMode.Decompress))
+            using (var r = new System.IO.BinaryReader(gz))
+            {
+                byte[] magic = r.ReadBytes(4);
+                if (magic.Length != 4 || magic[0] != 'A' || magic[1] != 'U' || magic[2] != '3' || magic[3] != 'M') throw new System.IO.InvalidDataException("pas un fichier AU3M");
+                int version = r.ReadInt32();
+                if (version != 1) throw new System.IO.InvalidDataException("version " + version);
+                Str();
+                int count = r.ReadInt32();
+                for (int k = 0; k < count; k++)
+                {
+                    var m = new ModelMesh { Name = Str() };
+                    m.Collider = Str(); // collision d'origine, ou « tex:<nom> » pour une texture propre (objets)
+                    m.Flags = r.ReadByte();
+                    m.R = r.ReadSingle(); m.G = r.ReadSingle(); m.B = r.ReadSingle();
+                    int n = r.ReadInt32();
+                    if (n < 0 || n > 4_000_000) throw new System.IO.InvalidDataException("maillage trop grand");
+                    m.P = Floats(3 * n);
+                    m.Shade = Floats(n);
+                    if ((m.Flags & 1) != 0) m.Art = Floats(2 * n);
+                    if (r.ReadBoolean()) m.Own = Floats(3 * n);
+                    if (r.ReadBoolean()) m.Alpha = r.ReadBytes(n);
+                    int t = r.ReadInt32();
+                    if (t < 0 || t > 12_000_000) throw new System.IO.InvalidDataException("trop de triangles");
+                    m.Tris = new int[t];
+                    for (int i = 0; i < t; i++)
+                    {
+                        int v = r.ReadInt32();
+                        if (v < 0 || v >= n) throw new System.IO.InvalidDataException("indice hors du maillage");
+                        m.Tris[i] = v;
+                    }
+                    list.Add(m);
+                }
+
+                string Str()
+                {
+                    int len = r.ReadInt32();
+                    if (len < 0 || len > 4096) throw new System.IO.InvalidDataException("chaîne invalide");
+                    return System.Text.Encoding.UTF8.GetString(r.ReadBytes(len));
+                }
+                float[] Floats(int count2)
+                {
+                    var a = new float[count2];
+                    for (int i = 0; i < count2; i++) a[i] = r.ReadSingle();
+                    return a;
+                }
+            }
+            return list;
+        }
+#pragma warning restore CA1416
+
+        private bool SafeMaterialIsGround(WallMesh m)
+        {
+            try { return m.Go.GetComponent<MeshRenderer>().sharedMaterial == _groundMaterial && _groundMaterial != _floorMaterial; }
+            catch { return false; }
+        }
+
+        /// <summary>Outil de test : les maillages 3D dont l'emprise passe à moins de r de (x, y).</summary>
+        public void DumpMeshesNear(float x, float y, float r)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            foreach (WallMesh m in _meshes)
+            {
+                if (WallGeometry.DistanceToBox(x, y, m.MinX, m.MinY, m.MaxX, m.MaxY) > r) continue;
+                string name = "?", col = "-";
+                bool active = false, rendered = false;
+                float zMin = 0f, zMax = 0f;
+                try
+                {
+                    name = m.Go.name;
+                    if (m.Col != null) col = m.Col.gameObject.name; // collision d'origine (filtre des corrections « retirer »)
+                    active = m.Go.activeInHierarchy;
+                    MeshRenderer mr = m.Go.GetComponent<MeshRenderer>();
+                    rendered = mr != null && mr.enabled;
+                    Bounds b = m.Mesh.bounds;
+                    zMin = b.min.z; zMax = b.max.z;
+                }
+                catch { /* détruit */ }
+                AmongUs3DPlugin.Logger.LogInfo(string.Format(inv,
+                    "MAILLAGE|{0}|{1} sommets|x {2:0.00}..{3:0.00} y {4:0.00}..{5:0.00} z {6:0.00}..{7:0.00}|visible={8} actif={9} rendu={10} sombre={11}|collision={12}",
+                    name, m.VertexCount, m.MinX, m.MaxX, m.MinY, m.MaxY, zMin, zMax, m.Visible, active, rendered, m.Dark, col));
+            }
         }
 
         /// <summary>Nombre de dessins du jeu retirés du rendu du sol (meubles et portes en 3D).</summary>
@@ -1264,6 +1718,7 @@ namespace AmongUs3D
             _segments.Clear();
             _solidSegs.Clear();
             _visionEnds.Clear();
+            _lidLoops.Clear();
             _terrain = Terrain.Flat;
             U.SafeDestroy(_root);
             U.SafeDestroy(_material);
@@ -1299,7 +1754,9 @@ namespace AmongUs3D
             try
             {
                 Collider2D c = m.Col;
-                visible = U.Alive(c) && c.enabled && c.gameObject.activeInHierarchy && (_includeTriggers || !c.isTrigger);
+                if (m.Replaced) visible = false;
+                else if (c == null) visible = true; // modèle Blender : toujours là
+                else visible = U.Alive(c) && c.enabled && c.gameObject.activeInHierarchy && (_includeTriggers || !c.isTrigger);
             }
             catch { visible = false; }
             if (visible == m.Visible) return;

@@ -127,13 +127,13 @@ namespace AmongUs3D
             // recouvert par une ombre douce.
             bool ownArt = CollectPropArt(col, xs, ys, !generic);
             RecordArtZone(col, xs, ys, top * artK, !ownArt && !generic,
-                          kind == PropKind.RoundTable || kind == PropKind.Drum || kind == PropKind.Button);
+                          kind == PropKind.RoundTable || kind == PropKind.Drum || kind == PropKind.Button, f.Fill);
 
             _propCounts.TryGetValue(kind, out int count);
             _propCounts[kind] = count + 1;
             if (ModConfig.DumpGeometry.Value)
                 AmongUs3DPlugin.Logger.LogInfo(FormattableString.Invariant(
-                    $"PROP|{kind}|{name}|{f.Cx:0.00},{f.Cy:0.00}|{2f * f.HalfLen:0.00}x{2f * f.HalfWid:0.00}|rond={f.Roundness:0.00} plein={f.Fill:0.00}|urgence={h.Emergency} console={h.TaskConsole}|haut={top:0.00} dessin={h.ArtHeight:0.00} calage={artK:0.00}|sol={_lastArtNote}"));
+                    $"PROP|{kind}|{name}|{f.Cx:0.00},{f.Cy:0.00}|{2f * f.HalfLen:0.00}x{2f * f.HalfWid:0.00}|rond={f.Roundness:0.00} plein={f.Fill:0.00}|urgence={h.Emergency} console={h.TaskConsole}|haut={top:0.00} dessin={h.ArtHeight:0.00} calage={artK:0.00}|sol={_lastArtNote}|axe={f.Ux:0.00},{f.Uy:0.00}"));
             return true;
         }
 
@@ -226,6 +226,7 @@ namespace AmongUs3D
             public float Cx, Cy, Rx, Ry;  // emprise au sol (ellipse) : ombre plus dense dessous
             public Collider2D Col;
             public bool Patch, Round;
+            public float Corner;          // rayon des coins de l'ombre (meuble qui remplit mal son rectangle : table et chaises...)
         }
 
         private readonly List<ArtZone> _artZones = new List<ArtZone>();
@@ -233,7 +234,8 @@ namespace AmongUs3D
         private Material _shadowMaterial;
         private const float PatchMargin = 0.12f, PatchFeather = 0.3f, PatchCell = 0.22f;
 
-        private void RecordArtZone(Collider2D col, List<float> xs, List<float> ys, float artH, bool patch, bool round)
+        /// <param name="fill">part du rectangle englobant couverte par l'emprise du meuble (1 = rectangle plein)</param>
+        private void RecordArtZone(Collider2D col, List<float> xs, List<float> ys, float artH, bool patch, bool round, float fill = 1f)
         {
             float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
             for (int i = 0; i < xs.Count; i++)
@@ -241,12 +243,14 @@ namespace AmongUs3D
                 minX = MathF.Min(minX, xs[i]); maxX = MathF.Max(maxX, xs[i]);
                 minY = MathF.Min(minY, ys[i]); maxY = MathF.Max(maxY, ys[i]);
             }
-            _artZones.Add(new ArtZone
+            var z = new ArtZone
             {
                 X0 = minX - PatchMargin, Y0 = minY - PatchMargin, X1 = maxX + PatchMargin, Y1 = maxY + MathF.Max(0f, artH) + PatchMargin,
                 Cx = (minX + maxX) * 0.5f, Cy = (minY + maxY) * 0.5f, Rx = (maxX - minX) * 0.5f + 0.1f, Ry = (maxY - minY) * 0.5f + 0.1f,
                 Col = col, Patch = patch, Round = round,
-            });
+            };
+            z.Corner = round ? 0f : M.Clamp01((1f - fill) * 2f) * 0.5f * MathF.Min(z.X1 - z.X0, z.Y1 - z.Y0);
+            _artZones.Add(z);
         }
 
         private int BuildGroundPatches(int layer)
@@ -259,14 +263,14 @@ namespace AmongUs3D
                 made++;
                 if (ModConfig.DumpGeometry.Value)
                     AmongUs3DPlugin.Logger.LogInfo(FormattableString.Invariant(
-                        $"OMBRE|{z.Cx:0.00},{z.Cy:0.00}|{z.X1 - z.X0:0.00}x{z.Y1 - z.Y0:0.00}|{(z.Round ? "ronde" : "droite")}"));
+                        $"OMBRE|{z.Cx:0.00},{z.Cy:0.00}|{z.X1 - z.X0:0.00}x{z.Y1 - z.Y0:0.00}|{(z.Round ? "ronde" : "droite")}|coins={z.Corner:0.00}"));
             }
             return made;
         }
 
         /// <summary>
-        /// Opacité de l'ombre en (x, y) : pleine sur le dessin du meuble (ovale pour un meuble rond, rectangle sinon),
-        /// fondue jusqu'à 0 sur un bord de <see cref="PatchFeather"/>.
+        /// Opacité de l'ombre en (x, y) : pleine sur le dessin du meuble (ovale pour un meuble rond, rectangle aux coins
+        /// plus ou moins arrondis sinon), fondue jusqu'à 0 sur un bord de <see cref="PatchFeather"/>.
         /// </summary>
         private static float ShadowCover(in ArtZone z, float x, float y)
         {
@@ -276,7 +280,11 @@ namespace AmongUs3D
                 float ex = (x - cx) / rx, ey = (y - cy) / ry, d = MathF.Sqrt(ex * ex + ey * ey);
                 return d <= 1f ? 1f : M.Clamp01(1f - (d - 1f) * MathF.Min(rx, ry) / PatchFeather);
             }
-            float out_ = MathF.Max(MathF.Max(z.X0 - x, x - z.X1), MathF.Max(z.Y0 - y, y - z.Y1));
+            // distance (signée) à un rectangle aux coins arrondis
+            float hx = (z.X1 - z.X0) * 0.5f, hy = (z.Y1 - z.Y0) * 0.5f, r = MathF.Min(z.Corner, MathF.Min(hx, hy));
+            float qx = MathF.Abs(x - (z.X0 + z.X1) * 0.5f) - (hx - r), qy = MathF.Abs(y - (z.Y0 + z.Y1) * 0.5f) - (hy - r);
+            float ox = MathF.Max(qx, 0f), oy = MathF.Max(qy, 0f);
+            float out_ = MathF.Sqrt(ox * ox + oy * oy) + MathF.Min(MathF.Max(qx, qy), 0f) - r;
             return out_ <= 0f ? 1f : M.Clamp01(1f - out_ / PatchFeather);
         }
 

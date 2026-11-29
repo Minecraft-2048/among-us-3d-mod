@@ -470,6 +470,54 @@ namespace AmongUs3D
             }
         }
 
+        /// <summary>
+        /// Fenêtre dans un mur droit : un appui (de 0 à sill) et un linteau (de lintel à height), l'ouverture entre les deux.
+        /// Mêmes conventions que <see cref="AddStrips"/> ; le haut de l'appui et le bas du linteau sont un peu plus sombres.
+        /// </summary>
+        public static void AddWindowStrips(IList<float> px, IList<float> py, float sill, float lintel, float height, float maxSegLen,
+                                           int owner, List<float> vx, List<float> vy, List<float> vz, List<float> shade,
+                                           List<int> tris, List<WallSeg> segs)
+        {
+            int n = px.Count;
+            if (n < 2) return;
+            sill = M.Clamp(sill, 0f, height);
+            lintel = M.Clamp(lintel, sill, height);
+            Span<float> z0 = stackalloc float[] { 0f, lintel };
+            Span<float> z1 = stackalloc float[] { sill, height };
+            Span<float> s0 = stackalloc float[] { 0.42f, 0.50f };
+            Span<float> s1 = stackalloc float[] { 0.62f, 0.56f };
+            const float lx = -0.4472136f, ly = 0.8944272f;
+            for (int s = 0; s < n - 1; s++)
+            {
+                float ax = px[s], ay = py[s], bx = px[s + 1], by = py[s + 1];
+                float dx = bx - ax, dy = by - ay;
+                float len = MathF.Sqrt(dx * dx + dy * dy);
+                if (len < 0.01f) continue;
+                segs?.Add(new WallSeg { ax = ax, ay = ay, bx = bx, by = by, owner = owner });
+                float nx = -dy / len, ny = dx / len;
+                float face = 0.72f + 0.28f * MathF.Abs(nx * lx + ny * ly);
+                int pieces = Math.Max(1, (int)MathF.Ceiling(len / MathF.Max(0.05f, maxSegLen)));
+                for (int b = 0; b < 2; b++)
+                {
+                    if (z1[b] - z0[b] < 1e-4f) continue;
+                    int baseIndex = vx.Count;
+                    for (int k = 0; k <= pieces; k++)
+                    {
+                        float t = (float)k / pieces;
+                        float x = ax + dx * t, y = ay + dy * t;
+                        vx.Add(x); vy.Add(y); vz.Add(-z0[b]); shade.Add(face * s0[b]);
+                        vx.Add(x); vy.Add(y); vz.Add(-z1[b]); shade.Add(face * s1[b]);
+                    }
+                    for (int k = 0; k < pieces; k++)
+                    {
+                        int b0 = baseIndex + k * 2, t0 = b0 + 1, b1 = b0 + 2, t1 = b0 + 3;
+                        tris.Add(b0); tris.Add(t0); tris.Add(b1);
+                        tris.Add(t0); tris.Add(t1); tris.Add(b1);
+                    }
+                }
+            }
+        }
+
         /// <summary>Distance d'un point à une boîte englobante 2D (0 si à l'intérieur).</summary>
         public static float DistanceToBox(float x, float y, float minX, float minY, float maxX, float maxY)
         {

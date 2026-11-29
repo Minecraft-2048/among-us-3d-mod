@@ -9,7 +9,7 @@ namespace AmongUs3D
     /// Outil de mise au point (réglage OutilsDeTest) : dans l'inventaire, fait défiler les chapeaux, visières,
     /// combinaisons ou animaux du jeu sur l'aperçu (sans rien équiper), et enregistre pour chacun une image du modèle 3D
     /// sous trois angles (trois quarts avant, profil, trois quarts arrière), pour repérer ceux qui rendent mal.
-    /// Images : BepInEx/AmongUs3D-captures/catalogue/&lt;sorte&gt;/&lt;numéro&gt;_&lt;identifiant&gt;.png
+    /// Images : BepInEx/AmongUs3D-essais/catalogue/&lt;sorte&gt;/&lt;numéro&gt;_&lt;identifiant&gt;.png
     /// </summary>
     internal sealed partial class InventoryPreview
     {
@@ -57,7 +57,7 @@ namespace AmongUs3D
             _catKind = kind;
             _catStart = _catNext = Math.Max(0, Math.Min(start, total));
             _catEnd = Math.Min(total, _catNext + Math.Max(1, count));
-            _catDir = Path.Combine(BepInEx.Paths.BepInExRootPath, "AmongUs3D-captures", "catalogue", kind);
+            _catDir = Path.Combine(BepInEx.Paths.BepInExRootPath, "AmongUs3D-essais", "catalogue", kind);
             Directory.CreateDirectory(_catDir);
             _catList = new StringBuilder();
             _catDone = 0;
