@@ -33,7 +33,7 @@ namespace AmongUs3D
             public GameObject Go;
             public Mesh Mesh;
             public float[] X, Y, Shade;
-            public Il2CppStructArray<Color32> Colors;
+            public ColorBuffer Colors;
             public int VertexCount;
             public float MinX, MinY, MaxX, MaxY;
             public bool Dynamic, Visible = true, Dark, Scan;
@@ -45,6 +45,9 @@ namespace AmongUs3D
             public bool UvFresh;
             public byte[] A; // opacité de chaque sommet (pièces de sol fondues sur les bords), sinon opaque
             public bool Replaced; // construit automatiquement mais remplacé par le modèle Blender de la carte
+            public bool Static;   // traits noirs : couleur fixe, jamais recalculée
+            public bool Glow;     // lampe : reste lisible de loin, même hors de la vue
+            public bool Decor;    // habillage ajouté par le mod (cloison, lampe) : jamais dans un modèle exporté
         }
 
         private struct Poly
@@ -137,9 +140,12 @@ namespace AmongUs3D
         /// <param name="floorMaterial">carte entière vue de dessus : dessin des meubles et des portes 3D</param>
         /// <param name="groundMaterial">même vue sans les meubles ni les portes : dessin des murs (un pupitre posé devant un
         /// mur ne doit pas y être peint une seconde fois, à plat)</param>
-        public void Build(MonoBehaviour mapRoot, bool isLobby, Transform parent, int layer, Material floorMaterial, Material groundMaterial)
+        /// <param name="camera">appareil photo de la carte (mesure des dessins du jeu) ; null : formes et couleurs par défaut</param>
+        public void Build(MonoBehaviour mapRoot, bool isLobby, Transform parent, int layer, Material floorMaterial, Material groundMaterial,
+                          IMapCamera camera = null)
         {
             Clear();
+            _camera = camera;
             _root = new GameObject("AU3D_Walls");
             _root.layer = layer;
             _root.transform.SetParent(parent, false);
@@ -169,6 +175,7 @@ namespace AmongUs3D
 
             MapKind kind = Game.CurrentMapKind(mapRoot, isLobby);
             Kind = kind;
+            Roofed = WantsRoof(kind);
             _terrain = BuildTerrain(mapRoot, colliders, obstacleMask, kind);
             Color wallColor = WallColor(kind);
             Color doorColor = U.ParseColor(ModConfig.DoorColor.Value, U.Col(0.7f, 0.7f, 0.75f));
@@ -226,15 +233,22 @@ namespace AmongUs3D
                     detail = BuildLowObstacles(colliders, obstacleMask, obstacleH, obstacleColor, layer);
             }
 
-            int patches = BuildGroundPatches(layer);
             int modelMeshes = LoadModel(layer);
             int corrections = modelMeshes > 0 ? 0 : ApplyCorrections(layer);
+            // habillage et lumière : quand murs, meubles et corrections sont en place
+            string dressed = "";
+            try { dressed = DressRooms(modelMeshes > 0, wallH, wallColor, layer); }
+            catch (Exception e) { Safe.Report("Habillage des salles", e); }
+            if (modelMeshes == 0) Safe.Run("Sol propre sous les meubles", BuildGroundPatches);
             _lightDirty = true;
+            _measures.Clear(); // les photos ne servent qu'à la construction
+            _map = null;
+            _camera = null;
             Summary = $"{walls} murs ({doors} portes, {doorPanels} dressées), {detail}, {_groundHide.Count} dessins retirés du sol, " +
-                      $"{patches} ombres sous les meubles dessinés dans le sol, {_segments.Count} segments, carte={kind}, " +
+                      $"{_segments.Count} segments, carte={kind}, " +
                       $"triggers inclus={_includeTriggers} ({wallTriggers}/{wallCount}), calques murs={U.MaskToNames(wallMask)}, physiques={U.MaskToNames(obstacleMask)}" +
                       (modelMeshes > 0 ? $", modèle Blender : {modelMeshes} maillages" : "") +
-                      (corrections > 0 ? $", corrections Blender : {corrections}" : "");
+                      (corrections > 0 ? $", corrections Blender : {corrections}" : "") + dressed;
             AmongUs3DPlugin.Logger.LogInfo("Carte 3D construite : " + Summary);
         }
 
@@ -792,6 +806,9 @@ namespace AmongUs3D
 
             if (ModConfig.DumpGeometry.Value) DumpPieces(solids);
 
+            // ---- photos de la carte : vraies dimensions et couleurs des meubles et des murs
+            MeasureMap(solids, props && obstacleH > 0.01f);
+
             // ---- maillages
             int tallCount = 0, faceCount = 0, lowCount = 0, furniture = 0, windows = 0, ledges = 0, caps = 0;
             _propCounts.Clear();
@@ -829,7 +846,8 @@ namespace AmongUs3D
                     foreach (Edge e in s.Edges)
                         EmitRuns(e, runX, runY, kd => kd == Low,
                                  () => WallGeometry.AddStrips(runX, runY, false, obstacleH, 0.5f, 0.8f, lowOwner, _b.X, _b.Y, _b.Z, _b.Shade, _b.Tris, null));
-                    if (Commit(_b, s.Col, obstacleColor, layer, false, "AU3D_Muret", false) != null) lowCount++;
+                    WallMesh low = Commit(_b, s.Col, obstacleColor, layer, false, "AU3D_Muret", false);
+                    if (low != null) { lowCount++; _lowMeshes.Add(low); }
                 }
 
                 // fenêtres (trous d'un mur droit, en plein air) : appui et linteau, on voit dehors par l'ouverture
@@ -867,11 +885,15 @@ namespace AmongUs3D
                         float d0 = k > 0 && e.Kind[k - 1] == Face ? 0.5f * (e.D[k - 1] + e.D[k]) : e.D[k];
                         float d1 = k < n - 1 && e.Kind[k + 1] == Face ? 0.5f * (e.D[k] + e.D[k + 1]) : e.D[k];
                         float ox = nx * SkinOffset, oy = ny * SkinOffset;
-                        int b0 = _bt.Vertex(x0 + ox, y0 + oy, 0f, 1f, x0, y0);
-                        int t0 = _bt.Vertex(x0 + ox, y0 + oy, -d0, 1f, x0, y0 + d0);
-                        int b1 = _bt.Vertex(x1 + ox, y1 + oy, 0f, 1f, x1, y1);
-                        int t1 = _bt.Vertex(x1 + ox, y1 + oy, -d1, 1f, x1, y1 + d1);
-                        _bt.Quad(b0, t0, b1, t1);
+                        for (int part = 0; part < 2; part++) // deux étages : la lumière des lampes varie avec la hauteur
+                        {
+                            float z0 = 0.5f * part, z1 = z0 + 0.5f;
+                            int b0 = _bt.Vertex(x0 + ox, y0 + oy, -z0 * d0, 1f, x0, y0 + z0 * d0);
+                            int t0 = _bt.Vertex(x0 + ox, y0 + oy, -z1 * d0, 1f, x0, y0 + z1 * d0);
+                            int b1 = _bt.Vertex(x1 + ox, y1 + oy, -z0 * d1, 1f, x1, y1 + z0 * d1);
+                            int t1 = _bt.Vertex(x1 + ox, y1 + oy, -z1 * d1, 1f, x1, y1 + z1 * d1);
+                            _bt.Quad(b0, t0, b1, t1);
+                        }
                         faceCount++;
                         // on doit marcher devant la façade (sinon c'est un passage pris pour un mur : pas de dessus)
                         if (!WallRules.Walkable((x0 + x1) * 0.5f + nx * 0.12f, (y0 + y1) * 0.5f + ny * 0.12f, physical)) continue;
@@ -880,7 +902,8 @@ namespace AmongUs3D
                         caps++;
                     }
                 }
-                Commit(_bt, s.Col, U.Col(1f, 1f, 1f), layer, false, "AU3D_Face", true, true);
+                WallMesh face = Commit(_bt, s.Col, U.Col(1f, 1f, 1f), layer, false, "AU3D_Face", true, true);
+                if (face != null) _faceMeshes.Add(face);
                 Commit(_b, s.Col, wallColor, layer, false, "AU3D_DessusMur", false);
 
                 // tas posés contre un mur : bloc bas peint avec le dessin du jeu
@@ -889,6 +912,7 @@ namespace AmongUs3D
 
             int joins = ModConfig.CompleteWalls.Value && solids.Count > 0 ? BuildJoins(runSegs, solids[0].Col, wallH, wallColor, layer) : 0;
             int lids = _terrain.Active ? 0 : BuildLids(physical, wallH, layer);
+            _solids = solids; _physical = physical; _defaultFace = defaultFace; // pour DressRooms
 
             return $"{tallCount} murs physiques, {faceCount} faces redressées (hauteur type {defaultFace:0.00}, {caps} avec un dessus), " +
                    $"{lowCount + lowObstacles} murets, {furniture} meubles" + PropSummary() +
@@ -997,8 +1021,8 @@ namespace AmongUs3D
                 }
             }
             if (count == 0) return 0;
-            Commit(_b, s.Col, wallColor, layer, false, "AU3D_TasSupport", false);
-            Commit(_bt, s.Col, U.Col(1f, 1f, 1f), layer, false, "AU3D_TasDessin", true, true);
+            Furnish(Commit(_b, s.Col, wallColor, layer, false, "AU3D_TasSupport", false));
+            Furnish(Commit(_bt, s.Col, U.Col(1f, 1f, 1f), layer, false, "AU3D_TasDessin", true, true));
             return count;
 
             void EndCap(float x, float y, float d, float h)
@@ -1103,7 +1127,8 @@ namespace AmongUs3D
                 }
                 if (connected || !found) continue;
                 WallGeometry.AddStrips(new[] { px, qx }, new[] { py, qy }, false, wallH, 0.5f, 0.62f, mesh,
-                                       _b.X, _b.Y, _b.Z, _b.Shade, _b.Tris, null);
+                                       _b.X, _b.Y, _b.Z, _b.Shade, _b.Tris, _solidSegs); // la caméra de la vue de derrière s'y arrête aussi
+                _joins.Add(new WallLine { Ax = px, Ay = py, Bx = qx, By = qy, Col = anchor });
                 count++;
             }
             if (count == 0) return 0;
@@ -1348,10 +1373,9 @@ namespace AmongUs3D
             var mesh = new Mesh { name = name };
             if (n > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.vertices = verts;
-            var colors = new Il2CppStructArray<Color32>(n);
-            Color32 grey = U.C32(40, 40, 40);
-            for (int i = 0; i < n; i++) colors[i] = grey;
-            mesh.colors32 = colors;
+            var colors = new ColorBuffer(n);
+            Array.Fill(colors.Data, ColorBuffer.Pack(40, 40, 40, 255));
+            mesh.colors32 = colors.Flush();
 
             var wm = new WallMesh
             {
@@ -1435,8 +1459,9 @@ namespace AmongUs3D
                 w.Write(new[] { (byte)'A', (byte)'U', (byte)'3', (byte)'M' });
                 w.Write(1);
                 Str(Kind.ToString());
-                w.Write(_meshes.Count);
-                foreach (WallMesh m in _meshes)
+                var list = _meshes.FindAll(m => !m.Decor); // l'habillage et les lampes sont refaits par le mod
+                w.Write(list.Count);
+                foreach (WallMesh m in list)
                 {
                     string name = "?", col = "";
                     Vector3[] verts = null;
@@ -1709,6 +1734,13 @@ namespace AmongUs3D
             _artZones.Clear();
             U.SafeDestroy(_shadowMaterial);
             _shadowMaterial = null;
+            U.SafeDestroy(_inkMaterial);
+            _inkMaterial = null;
+            _inkBroken = false;
+            _measures.Clear();
+            BlankPhoto = false;
+            _map = null;
+            ClearDecor();
             RestoreArtAfterGround();
             _groundHide.Clear();
             _groundHideKeys.Clear();
@@ -1728,6 +1760,7 @@ namespace AmongUs3D
             _groundMaterial = null;
             _lastCx = float.NaN;
             _uvCx = float.NaN;
+            _rendered = true;
             Summary = "(aucune carte)";
         }
 
@@ -1738,6 +1771,8 @@ namespace AmongUs3D
         {
             int count = _meshes.Count;
             if (count == 0) return;
+            FinishLight();
+            FinishPatches();
             for (int i = 0; i < count; i++)
                 if (_meshes[i].Dynamic) Check(_meshes[i]);
             // Les autres sont vérifiés petit à petit (au cas où).
@@ -1764,11 +1799,12 @@ namespace AmongUs3D
             m.Dark = false;
             m.UvFresh = false;
             _lightDirty = true;
-            try { m.Go.SetActive(visible); } catch { /* ignoré */ }
+            try { m.Go.SetActive(visible && _rendered); } catch { /* ignoré */ }
         }
 
         public void UpdateLighting(in VisionParams v)
         {
+            if (!_rendered) return;
             if (!_lightDirty && !float.IsNaN(_lastCx)
                 && MathF.Abs(v.Cx - _lastCx) < 0.01f && MathF.Abs(v.Cy - _lastCy) < 0.01f
                 && MathF.Abs(v.Radius - _lastRadius) < 0.005f && v.Full == _lastFull
@@ -1777,30 +1813,31 @@ namespace AmongUs3D
             _lastCx = v.Cx; _lastCy = v.Cy; _lastRadius = v.Radius; _lastFull = v.Full; _lastAmbient = v.Ambient;
             _lightDirty = false;
 
-            Color32 black = U.C32(0, 0, 0);
             foreach (WallMesh m in _meshes)
             {
-                if (!m.Visible) continue;
+                if (!m.Visible || m.Static) continue;
+                int[] colors = m.Colors.Data;
                 float boxDist = WallGeometry.DistanceToBox(v.Cx, v.Cy, m.MinX, m.MinY, m.MaxX, m.MaxY);
                 if (boxDist > v.FadeEnd)
                 {
                     if (m.Dark) continue;
-                    for (int i = 0; i < m.VertexCount; i++) m.Colors[i] = m.A != null ? U.C32(0, 0, 0, m.A[i]) : black;
-                    m.Mesh.colors32 = m.Colors;
+                    for (int i = 0; i < colors.Length; i++) colors[i] = ColorBuffer.Pack(0, 0, 0, m.A != null ? m.A[i] : 255);
+                    m.Mesh.colors32 = m.Colors.Flush();
                     m.Dark = true;
                     continue;
                 }
                 m.Dark = false;
                 bool own = m.CR != null;
-                for (int i = 0; i < m.VertexCount; i++)
+                float ambient = m.Glow ? MathF.Max(v.Ambient, 0.45f) : v.Ambient;
+                for (int i = 0; i < colors.Length; i++)
                 {
                     float dx = m.X[i] - v.Cx, dy = m.Y[i] - v.Cy;
-                    float b = M.VisionBrightness(MathF.Sqrt(dx * dx + dy * dy), v.Radius, v.Full, v.Ambient, v.FadeStart, v.FadeEnd) * m.Shade[i];
-                    byte a = m.A != null ? m.A[i] : (byte)255;
-                    m.Colors[i] = own ? U.C32(U.ToByte(m.CR[i] * b), U.ToByte(m.CG[i] * b), U.ToByte(m.CB[i] * b), a)
-                                      : U.C32(U.ToByte(m.R * b), U.ToByte(m.G * b), U.ToByte(m.B * b), a);
+                    float b = M.VisionBrightness(MathF.Sqrt(dx * dx + dy * dy), v.Radius, v.Full, ambient, v.FadeStart, v.FadeEnd) * m.Shade[i];
+                    int a = m.A != null ? m.A[i] : 255;
+                    colors[i] = own ? ColorBuffer.Pack(U.ToByte(m.CR[i] * b), U.ToByte(m.CG[i] * b), U.ToByte(m.CB[i] * b), a)
+                                    : ColorBuffer.Pack(U.ToByte(m.R * b), U.ToByte(m.G * b), U.ToByte(m.B * b), a);
                 }
-                m.Mesh.colors32 = m.Colors;
+                m.Mesh.colors32 = m.Colors.Flush();
             }
         }
 
@@ -1810,7 +1847,7 @@ namespace AmongUs3D
         /// </summary>
         public void UpdateFaceUvs(float cx, float cy, float half)
         {
-            if (_textured.Count == 0 || half < 0.5f) return;
+            if (!_rendered || _textured.Count == 0 || half < 0.5f) return;
             bool moved = cx != _uvCx || cy != _uvCy || half != _uvHalf;
             _uvCx = cx; _uvCy = cy; _uvHalf = half;
             float inv = 0.5f / half;

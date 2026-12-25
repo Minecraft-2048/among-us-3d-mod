@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace AmongUs3D
@@ -29,6 +30,38 @@ namespace AmongUs3D
             try { return getter(); }
             catch (Exception e) { Report(what, e); return fallback; }
         }
+    }
+
+    /// <summary>
+    /// Netteté des images vues en biais (sol, murs) : le jeu, tout de face, n'en a pas besoin et peut l'avoir coupée. Ce réglage
+    /// n'existe pas dans le jeu lui-même (BepInEx le recrée) : il reste dans ses propres méthodes, pour qu'il puisse manquer.
+    /// </summary>
+    internal static class Anisotropy
+    {
+        private static bool _changed;
+
+        public static void Enable()
+        {
+            if (!_changed) Safe.Run("QualitySettings.anisotropicFiltering", EnableImpl);
+        }
+
+        public static void Restore()
+        {
+            if (!_changed) return;
+            _changed = false;
+            Safe.Run("QualitySettings.anisotropicFiltering", RestoreImpl);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void EnableImpl()
+        {
+            if (QualitySettings.anisotropicFiltering != AnisotropicFiltering.Disable) return;
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+            _changed = true;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RestoreImpl() => QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
     }
 
     /// <summary>
@@ -127,6 +160,18 @@ namespace AmongUs3D
             for (int i = 31; i >= 8; i--)
                 if (!avoid.Contains(i)) return i;
             return 31;
+        }
+
+        /// <summary>Netteté d'une image vue en biais. Fonction absente du jeu lui-même (BepInEx la recrée) : facultative.</summary>
+        public static void Aniso(Texture t, int level)
+        {
+            try { t.anisoLevel = level; } catch (Exception e) { Safe.Report("Texture.anisoLevel", e); }
+        }
+
+        /// <summary>Versions réduites d'une image de caméra, refaites à chaque rendu (elle ne scintille pas de loin). Facultatif.</summary>
+        public static void Mips(RenderTexture t)
+        {
+            try { t.useMipMap = true; t.autoGenerateMips = true; } catch (Exception e) { Safe.Report("RenderTexture.useMipMap", e); }
         }
 
         /// <summary>Mesh partagé d'un MeshFilter (sans en créer de copie).</summary>

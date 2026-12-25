@@ -38,12 +38,13 @@ internal static class MathTests
         Animations();
         KeyLayouts();
         TerrainLevels();
+        DecorTests.Run(Check);
 
         Console.WriteLine($"{_passed} tests réussis, {_failed} échecs");
         return _failed == 0 ? 0 : 1;
     }
 
-    private static bool ValidMesh(ShapeMesh m)
+    internal static bool ValidMesh(ShapeMesh m)
     {
         foreach (int t in m.Tris)
             if (t < 0 || t >= m.VertexCount) return false;
@@ -56,7 +57,7 @@ internal static class MathTests
     }
 
     /// <summary>Chaque triangle tourne sa face vers l'extérieur (dans le sens des normales de ses sommets).</summary>
-    private static bool FacesOutward(ShapeMesh m)
+    internal static bool FacesOutward(ShapeMesh m)
     {
         for (int t = 0; t < m.Tris.Count; t += 3)
         {

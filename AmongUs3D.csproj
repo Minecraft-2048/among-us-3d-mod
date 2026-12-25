@@ -10,7 +10,7 @@
     <!-- Les informations de débogage ne gardent pas le chemin du dossier de ce PC -->
     <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
     <EnableSourceLink>false</EnableSourceLink>
-    <Version>1.5.1</Version>
+    <Version>1.6.1</Version>
     <Description>Vue 3D à la première personne pour Among Us (Windows + Android/Starlight)</Description>
     <Authors>AmongUs3D</Authors>
     <!-- Pas de code unsafe. Un seul appel natif, propre à Windows (KeyHints : disposition du clavier, via user32),
@@ -30,6 +30,10 @@
     <!-- Objets 3D et textures originaux (formes simples, textures dessinées pour le mod) posés par ces corrections -->
     <EmbeddedResource Include="blender/objets/*.au3m" LogicalName="AmongUs3D.Objets.%(Filename).au3m" />
     <EmbeddedResource Include="blender/textures/*.png" LogicalName="AmongUs3D.Textures.%(Filename).png" />
+    <!-- Carte modélisée de The Skeld (dossier cartes3d) : meubles d'après le modèle de Pablopcb (CC-BY 4.0), salles, textures et
+         lumières calculées pour le mod. Rien ne vient des fichiers du jeu. -->
+    <EmbeddedResource Include="cartes3d/skeld/integre/*" LogicalName="AmongUs3D.Carte3D.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="cartes3d/commun/integre/*" LogicalName="AmongUs3D.Decor3D.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!--

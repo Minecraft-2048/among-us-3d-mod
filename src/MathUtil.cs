@@ -123,6 +123,38 @@ namespace AmongUs3D
         }
 
         /// <summary>
+        /// Part (0..1) du trajet A-B, de la hauteur za à zb, avant d'entrer dans le dessus d'une porte : tout ce qui est plus haut que
+        /// « open », à moins de « half » de la ligne D-E. 1 = le trajet passe dessous ou à côté.
+        /// </summary>
+        public static float EnterLintel(float ax, float ay, float za, float bx, float by, float zb,
+                                        float dx, float dy, float ex, float ey, float half, float open)
+        {
+            float ux = ex - dx, uy = ey - dy, len = MathF.Sqrt(ux * ux + uy * uy);
+            if (len < 1e-4f) return 1f;
+            ux /= len; uy /= len;
+            float lo = 0f, hi = 1f;
+            if (!Between((ax - dx) * ux + (ay - dy) * uy, (bx - dx) * ux + (by - dy) * uy, -0.05f, len + 0.05f, ref lo, ref hi)) return 1f;
+            if (!Between((ay - dy) * ux - (ax - dx) * uy, (by - dy) * ux - (bx - dx) * uy, -half, half, ref lo, ref hi)) return 1f;
+            if (za <= open)
+            {
+                if (zb <= open) return 1f;
+                lo = MathF.Max(lo, (open - za) / (zb - za));
+            }
+            return lo <= hi ? lo : 1f;
+        }
+
+        /// <summary>Réduit [lo, hi] à la part du trajet a → b comprise entre min et max. Faux s'il n'en reste rien.</summary>
+        private static bool Between(float a, float b, float min, float max, ref float lo, ref float hi)
+        {
+            float d = b - a;
+            if (MathF.Abs(d) < 1e-7f) return a >= min && a <= max;
+            float t0 = (min - a) / d, t1 = (max - a) / d;
+            lo = MathF.Max(lo, MathF.Min(t0, t1));
+            hi = MathF.Min(hi, MathF.Max(t0, t1));
+            return lo <= hi;
+        }
+
+        /// <summary>
         /// Équivalent de Quaternion.LookRotation(forward, up) de Unity (sans appel natif).
         /// L'axe local Z pointe vers forward, l'axe local Y vers up (orthogonalisé), X = cross(up, forward).
         /// </summary>

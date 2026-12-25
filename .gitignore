@@ -25,3 +25,6 @@ packs/
 blender/sorties/
 __pycache__/
 !blender/objets/*.au3m
+
+# Modèle glTF de Pablopcb (Sketchfab, CC-BY 4.0) pour refaire la carte modélisée : gardé sur ce PC
+modele/

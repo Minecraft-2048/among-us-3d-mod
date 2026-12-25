@@ -13,7 +13,7 @@ namespace AmongUs3D
     ///  - UiCam    : redessine l'interface du jeu (calque UI) par-dessus la 3D, exactement comme la caméra 2D.
     /// La caméra principale du jeu n'est jamais modifiée (elle continue de servir aux clics, au HUD, etc.).
     /// </summary>
-    internal sealed class Rig
+    internal sealed partial class Rig
     {
         public Camera Main { get; private set; }
         public GameObject Root { get; private set; }
@@ -29,8 +29,13 @@ namespace AmongUs3D
         private GameObject _floorGo;
         private Mesh _floorMesh;
         private Material _floorMat;
-        private Il2CppStructArray<Color32> _floorColors;
-        private float[] _floorDist;
+        private ColorBuffer _floorColors;
+        private float[] _floorX, _floorY;                           // place de chaque sommet autour du centre du sol
+        private float _floorPx = float.NaN, _floorPy;
+        private bool _floorStale = true, _floorTurn, _twoPass;      // textures du sol à refaire toutes les deux, ou une fois sur deux
+        private int _floorMask;
+        /// <summary>Le sol n'avance que par pas de cette taille : ses textures restent valables entre deux pas.</summary>
+        private const float FloorStep = 1.5f;
         // relief : place de chaque sommet du sol autour de son centre, et sommets mis à jour quand le sol se déplace
         private Il2CppStructArray<Vector3> _floorVerts;
         private float _floorZx = float.NaN, _floorZy;
@@ -46,9 +51,12 @@ namespace AmongUs3D
         private Mesh _ceilMesh;
         private Material _ceilMat;
         private Texture2D _ceilTex;
-        private Il2CppStructArray<Color32> _ceilColors;
+        private ColorBuffer _ceilColors;
         private float[] _ceilX, _ceilY;
-        private float _ceilHalf = -1f;
+        private float _ceilHalf = -1f, _ceilTile = CeilTile;
+        private bool _ceilPlates;                                   // dalles nettes (les lampes sont alors de vrais objets)
+        private float _ceilCx = float.NaN, _ceilCy, _ceilRadius, _ceilAmbient;
+        private RoomLight _ceilLight;
         private int _previousAA = -1;
         // flèches posées sur le sol autour du conduit où se trouve le joueur
         private readonly System.Collections.Generic.List<GameObject> _ventArrows = new System.Collections.Generic.List<GameObject>();
@@ -104,24 +112,24 @@ namespace AmongUs3D
                 catch (Exception e) { Safe.Report("QualitySettings.antiAliasing", e); }
             }
 
-            // ---- sol : caméra orthographique vers une texture
             bool mobile = Platform.IsMobile;
+            if (!mobile) Anisotropy.Enable();
+
+            // ---- sol : caméra orthographique vers une texture
             int size = ModConfig.FloorTextureSize.Value;
-            if (size <= 0) size = mobile ? 1024 : 2048;
+            if (size <= 0) size = mobile ? 1024 : Safe.Get("SystemInfo", BestFloorSize, 2048);
             _rtSize = Math.Max(256, Math.Min(4096, size));
             _floorRT = new RenderTexture(_rtSize, _rtSize, 16) { name = "AU3D_Floor" };
-            _floorRT.useMipMap = true;
-            _floorRT.autoGenerateMips = true;
+            U.Mips(_floorRT);
             _floorRT.filterMode = FilterMode.Trilinear;
             _floorRT.wrapMode = TextureWrapMode.Clamp;
-            _floorRT.anisoLevel = mobile ? 2 : 8;
+            U.Aniso(_floorRT, mobile ? 2 : 16);
             _floorRT.Create();
             _groundRT = new RenderTexture(_rtSize, _rtSize, 16) { name = "AU3D_Ground" };
-            _groundRT.useMipMap = true;
-            _groundRT.autoGenerateMips = true;
+            U.Mips(_groundRT);
             _groundRT.filterMode = FilterMode.Trilinear;
             _groundRT.wrapMode = TextureWrapMode.Clamp;
-            _groundRT.anisoLevel = mobile ? 2 : 8;
+            U.Aniso(_groundRT, mobile ? 2 : 16);
             _groundRT.Create();
 
             _floorCam = NewCamera("AU3D_FloorCamera", Root.transform);
@@ -142,7 +150,7 @@ namespace AmongUs3D
             var floorRenderer = _floorGo.AddComponent<MeshRenderer>();
             floorRenderer.sharedMaterial = _groundMat;
             floorRenderer.sortingOrder = -30000;
-            BuildFloorMesh(M.Clamp(ModConfig.FloorViewDistance.Value, 6f, 40f), mobile ? 48 : 72);
+            FitFloor();
 
             // ---- caméras attachées à la caméra du jeu (même point de vue que la 2D)
             _uiCam = NewCamera("AU3D_UiCamera", Main.transform);
@@ -178,6 +186,33 @@ namespace AmongUs3D
             return c;
         }
 
+        /// <summary>4096 quand la carte graphique a sa propre mémoire et assez de place, sinon 2048.</summary>
+        private static int BestFloorSize()
+        {
+            if (SystemInfo.maxTextureSize < 4096 || SystemInfo.graphicsMemorySize < 3500) return 2048;
+            // puce intégrée au processeur : elle annonce la mémoire du PC, mais n'a pas la vitesse d'une carte graphique
+            string name = SystemInfo.graphicsDeviceName ?? "";
+            bool shared = SystemInfo.graphicsDeviceVendorID == 0x8086 && name.IndexOf("Arc", StringComparison.OrdinalIgnoreCase) < 0
+                          || name.EndsWith("Radeon(TM) Graphics", StringComparison.OrdinalIgnoreCase) || name.IndexOf("Vega", StringComparison.OrdinalIgnoreCase) >= 0;
+            return shared ? 2048 : 4096;
+        }
+
+        /// <summary>Distance de vue (réglage DistanceDeVueDuSol) ; en automatique, plus loin quand la texture du sol est grande.</summary>
+        private float WantedView()
+        {
+            float d = ModConfig.FloorViewDistance.Value;
+            return d < 1f ? (_rtSize >= 4096 ? 18f : 14f) : M.Clamp(d, 6f, 40f);
+        }
+
+        /// <summary>(Re)construit le sol si la distance de vue a changé.</summary>
+        private void FitFloor()
+        {
+            float view = WantedView();
+            if (MathF.Abs(view - ViewHalf) < 0.01f) return;
+            ViewHalf = view;
+            BuildFloorMesh(view + 0.5f * FloorStep, Platform.IsMobile ? 48 : 96); // un demi-pas de plus : le joueur n'est pas toujours au centre
+        }
+
         /// <summary>Grille du sol : la couleur des sommets assombrit le sol hors du rayon de vision.</summary>
         private void BuildFloorMesh(float half, int grid)
         {
@@ -185,7 +220,8 @@ namespace AmongUs3D
             int n = (grid + 1) * (grid + 1);
             var verts = new Vector3[n];
             var uvs = new Vector2[n];
-            _floorDist = new float[n];
+            _floorX = new float[n];
+            _floorY = new float[n];
             for (int j = 0; j <= grid; j++)
             for (int i = 0; i <= grid; i++)
             {
@@ -194,7 +230,7 @@ namespace AmongUs3D
                 float x = -half + 2f * half * u, y = -half + 2f * half * v;
                 verts[k] = U.V3(x, y, 0f);
                 uvs[k] = U.V2(u, v);
-                _floorDist[k] = MathF.Sqrt(x * x + y * y);
+                _floorX[k] = x; _floorY[k] = y;
             }
             var tris = new int[grid * grid * 6];
             int t = 0;
@@ -205,8 +241,7 @@ namespace AmongUs3D
                 tris[t++] = a; tris[t++] = c; tris[t++] = b;
                 tris[t++] = b; tris[t++] = c; tris[t++] = d;
             }
-            _floorColors = new Il2CppStructArray<Color32>(n);
-            for (int k = 0; k < n; k++) _floorColors[k] = U.C32(255, 255, 255);
+            _floorColors = new ColorBuffer(n);
             _floorVerts = new Il2CppStructArray<Vector3>(n);
             for (int k = 0; k < n; k++) _floorVerts[k] = verts[k];
             _floorZx = float.NaN;
@@ -214,11 +249,12 @@ namespace AmongUs3D
             _floorMesh.Clear();
             _floorMesh.vertices = verts;
             _floorMesh.uv = uvs;
-            _floorMesh.colors32 = _floorColors;
+            _floorMesh.colors32 = _floorColors.Flush();
             _floorMesh.triangles = tris;
             _floorMesh.RecalculateBounds();
             _floorMesh.MarkDynamic();
-            _lastRadius = -1f;
+            _floorPx = float.NaN;
+            _floorStale = true;
         }
 
         private static Mesh BuildArrowMesh()
@@ -244,6 +280,7 @@ namespace AmongUs3D
             if (U.Alive(_uiCam)) _uiCam.enabled = on && _ownUi;
             if (U.Alive(_miniCam)) _miniCam.enabled = on;
             if (!on) RestoreShadowQuad();
+            _floorStale = true; // la carte a pu changer pendant ce temps
         }
 
         public void Destroy()
@@ -273,6 +310,7 @@ namespace AmongUs3D
             U.SafeDestroy(_ceilMat);
             U.SafeDestroy(_ceilTex);
             _ceilGo = null;
+            Anisotropy.Restore();
             if (_previousAA >= 0)
             {
                 try { if (QualitySettings.antiAliasing != _previousAA) QualitySettings.antiAliasing = _previousAA; } catch { /* ignoré */ }
@@ -413,14 +451,16 @@ namespace AmongUs3D
             if (c == _uiCam) c.rect = Main.rect;
         }
 
-        /// <summary>Place la caméra du sol (alignée sur les texels pour éviter le scintillement) et le sol 3D.</summary>
+        /// <summary>
+        /// Place la caméra du sol et le sol 3D. Ils avancent par pas d'un nombre entier de texels : pas de scintillement, et les
+        /// textures ne sont à refaire en entier qu'à chaque pas.
+        /// </summary>
         public void UpdateFloor(float px, float py, in VisionParams v, int floorMask, Terrain ground)
         {
-            float half = M.Clamp(ModConfig.FloorViewDistance.Value, 6f, 40f);
-            if (MathF.Abs(half - _floorHalf) > 0.01f) BuildFloorMesh(half, Platform.IsMobile ? 48 : 72);
-
-            float texel = 2f * half / _rtSize;
-            float cx = MathF.Round(px / texel) * texel, cy = MathF.Round(py / texel) * texel;
+            FitFloor();
+            float half = _floorHalf, texel = 2f * half / _rtSize, step = MathF.Max(1f, MathF.Round(FloorStep / texel)) * texel;
+            float cx = MathF.Round(px / step) * step, cy = MathF.Round(py / step) * step;
+            if (cx != FloorCenterX || cy != FloorCenterY) _floorStale = true;
 
             Vector3 mainPos = Main.transform.position;
             _floorCam.transform.position = U.V3(cx, cy, mainPos.z);
@@ -433,7 +473,9 @@ namespace AmongUs3D
             Color bg = Main.backgroundColor;
             bg.a = 1f;
             _floorCam.backgroundColor = bg;
-            _floorCam.cullingMask = floorMask & ~(1 << Layer3D) & ~(1 << LayerMini) & (_autoFloor ? ~EntityLayersMask() : -1);
+            int mask = floorMask & ~(1 << Layer3D) & ~(1 << LayerMini) & (_autoFloor ? ~EntityLayersMask() : -1);
+            if (mask != _floorMask) { _floorMask = mask; _floorStale = true; }
+            _floorCam.cullingMask = mask;
             if (_autoFloor) _floorCam.depth = Main.depth - 1f;
 
             _floorGo.transform.position = U.V3(cx, cy, 0f);
@@ -455,17 +497,19 @@ namespace AmongUs3D
                 _floorMesh.RecalculateBounds();
             }
 
-            // Couleurs du sol : ne changent que si le rayon de vision change (sabotage, mort...).
-            if (MathF.Abs(v.Radius - _lastRadius) > 0.01f || v.Full != _lastFull || MathF.Abs(v.Ambient - _lastAmbient) > 0.001f)
+            // Couleurs du sol : la vision du joueur, qui se déplace dessus.
+            float ox = px - cx, oy = py - cy;
+            if (float.IsNaN(_floorPx) || MathF.Abs(ox - _floorPx) > 0.005f || MathF.Abs(oy - _floorPy) > 0.005f ||
+                MathF.Abs(v.Radius - _lastRadius) > 0.005f || v.Full != _lastFull || MathF.Abs(v.Ambient - _lastAmbient) > 0.001f)
             {
-                _lastRadius = v.Radius; _lastFull = v.Full; _lastAmbient = v.Ambient;
-                float fadeStart = half * 0.6f, fadeEnd = half * 0.97f;
-                for (int k = 0; k < _floorDist.Length; k++)
+                _floorPx = ox; _floorPy = oy; _lastRadius = v.Radius; _lastFull = v.Full; _lastAmbient = v.Ambient;
+                for (int k = 0; k < _floorX.Length; k++)
                 {
-                    byte c = U.ToByte(M.VisionBrightness(_floorDist[k], v.Radius, v.Full, v.Ambient, fadeStart, fadeEnd));
-                    _floorColors[k] = U.C32(c, c, c);
+                    float dx = _floorX[k] - ox, dy = _floorY[k] - oy;
+                    byte c = U.ToByte(M.VisionBrightness(MathF.Sqrt(dx * dx + dy * dy), v.Radius, v.Full, v.Ambient, v.FadeStart, v.FadeEnd));
+                    _floorColors.Data[k] = ColorBuffer.Pack(c, c, c, 255);
                 }
-                _floorMesh.colors32 = _floorColors;
+                _floorMesh.colors32 = _floorColors.Flush();
             }
         }
 
@@ -556,7 +600,7 @@ namespace AmongUs3D
             var tex = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = "AU3D_Plafond" };
             tex.wrapMode = TextureWrapMode.Repeat;
             tex.filterMode = FilterMode.Trilinear;
-            tex.anisoLevel = 8;
+            U.Aniso(tex, 8);
             tex.SetPixels32(px);
             tex.Apply(true, false);
             return tex;
@@ -565,7 +609,16 @@ namespace AmongUs3D
         private void BuildCeiling(float half)
         {
             _ceilHalf = half;
-            if (_ceilTex == null) _ceilTex = BuildCeilingTexture();
+            _ceilCx = float.NaN;
+            if (_ceilTex == null)
+            {
+                // avec la lumière des salles, les lampes sont de vrais objets : dalles sans lampe dessinée
+                if (_ceilPlates)
+                    try { _ceilTex = Skins.Load(Skins.Decor, "plafond.jpg", true); }
+                    catch (Exception e) { Safe.Report("Image du plafond", e); _ceilPlates = false; }
+                if (_ceilTex == null) _ceilTex = BuildCeilingTexture();
+                _ceilTile = _ceilPlates ? 1.25f : CeilTile;
+            }
             if (_ceilMat == null) _ceilMat = new Material(SpriteShader) { name = "AU3D_CeilingMat", mainTexture = _ceilTex };
             if (_ceilGo == null)
             {
@@ -578,9 +631,9 @@ namespace AmongUs3D
                 r.sharedMaterial = _ceilMat;
                 r.sortingOrder = -29500; // après le sol, avant le dessin des murs et les personnages
             }
-            // Le maillage se cale sur le motif (tous les CeilTile) : il déborde donc d'une période autour de la zone du sol.
-            const float cell = 1f;
-            int grid = 2 * (int)MathF.Ceiling((half + CeilTile) / cell);
+            // Le maillage se cale sur le motif (toutes les _ceilTile) : il déborde donc d'une période autour de la zone du sol.
+            float cell = _ceilPlates ? 0.5f * _ceilTile : 1f;
+            int grid = 2 * (int)MathF.Ceiling((half + _ceilTile) / cell);
             float size = grid * cell * 0.5f;
             int n = (grid + 1) * (grid + 1);
             var verts = new Vector3[n];
@@ -593,7 +646,7 @@ namespace AmongUs3D
                 int k = j * (grid + 1) + i;
                 float x = -size + i * cell, y = -size + j * cell;
                 verts[k] = U.V3(x, y, 0f);
-                uvs[k] = U.V2(x / CeilTile, y / CeilTile);
+                uvs[k] = U.V2(x / _ceilTile, y / _ceilTile);
                 _ceilX[k] = x; _ceilY[k] = y;
             }
             var tris = new int[grid * grid * 6];
@@ -605,36 +658,54 @@ namespace AmongUs3D
                 tris[t++] = a; tris[t++] = b; tris[t++] = c;
                 tris[t++] = b; tris[t++] = d; tris[t++] = c;
             }
-            _ceilColors = new Il2CppStructArray<Color32>(n);
+            _ceilColors = new ColorBuffer(n);
             _ceilMesh.Clear();
             _ceilMesh.vertices = verts;
             _ceilMesh.uv = uvs;
-            _ceilMesh.colors32 = _ceilColors;
+            _ceilMesh.colors32 = _ceilColors.Flush();
             _ceilMesh.triangles = tris;
             _ceilMesh.RecalculateBounds();
             _ceilMesh.MarkDynamic();
         }
 
         /// <summary>Plafond au-dessus des murs, éclairé comme le sol (sombre hors du rayon de vision).</summary>
-        public void UpdateCeiling(bool show, float px, float py, float height, in VisionParams v)
+        /// <param name="light">lumière des salles (réglage LumiereDesSalles) ; null : plafond simple, ses lampes sont dessinées dessus</param>
+        public void UpdateCeiling(bool show, float px, float py, float height, in VisionParams v, RoomLight light = null)
         {
             if (!show)
             {
                 if (_ceilGo != null && _ceilGo.activeSelf) _ceilGo.SetActive(false);
                 return;
             }
-            if (_ceilGo == null || MathF.Abs(_ceilHalf - _floorHalf) > 0.01f) BuildCeiling(_floorHalf);
+            if (_ceilGo == null || MathF.Abs(_ceilHalf - ViewHalf) > 0.01f || _ceilPlates != (light != null))
+            {
+                if (_ceilPlates != (light != null)) // autre genre de plafond : son image change
+                {
+                    U.SafeDestroy(_ceilMat);
+                    U.SafeDestroy(_ceilTex);
+                    _ceilMat = null; _ceilTex = null;
+                    _ceilPlates = light != null;
+                }
+                BuildCeiling(ViewHalf);
+                _ceilGo.GetComponent<MeshRenderer>().sharedMaterial = _ceilMat;
+            }
             if (!_ceilGo.activeSelf) _ceilGo.SetActive(true);
-            float cx = MathF.Round(px / CeilTile) * CeilTile, cy = MathF.Round(py / CeilTile) * CeilTile;
+            float cx = MathF.Round(px / _ceilTile) * _ceilTile, cy = MathF.Round(py / _ceilTile) * _ceilTile;
             _ceilGo.transform.position = U.V3(cx, cy, -height);
-            float fadeStart = _floorHalf * 0.6f, fadeEnd = _floorHalf * 0.97f;
+            float radius = v.Full ? -1f : v.Radius;
+            if (MathF.Abs(px - _ceilCx) < 0.01f && MathF.Abs(py - _ceilCy) < 0.01f && MathF.Abs(radius - _ceilRadius) < 0.005f &&
+                MathF.Abs(v.Ambient - _ceilAmbient) < 0.001f && light == _ceilLight) return;
+            _ceilCx = px; _ceilCy = py; _ceilRadius = radius; _ceilAmbient = v.Ambient; _ceilLight = light;
             for (int k = 0; k < _ceilX.Length; k++)
             {
-                float dx = _ceilX[k] + cx - px, dy = _ceilY[k] + cy - py;
-                byte c = U.ToByte(0.94f * M.VisionBrightness(MathF.Sqrt(dx * dx + dy * dy), v.Radius, v.Full, v.Ambient, fadeStart, fadeEnd));
-                _ceilColors[k] = U.C32(c, c, c);
+                float x = _ceilX[k] + cx, y = _ceilY[k] + cy, dx = x - px, dy = y - py;
+                float b = M.VisionBrightness(MathF.Sqrt(dx * dx + dy * dy), v.Radius, v.Full, v.Ambient, v.FadeStart, v.FadeEnd);
+                if (light == null) b *= 0.94f;
+                else b *= 0.30f + 0.62f * light.InRoom(x, y); // éclairé par ce que le sol lui renvoie
+                _ceilColors.Data[k] = light == null ? ColorBuffer.Pack(U.ToByte(b), U.ToByte(b), U.ToByte(b), 255)
+                                                    : ColorBuffer.Pack(U.ToByte(0.50f * b), U.ToByte(0.54f * b), U.ToByte(0.62f * b), 255);
             }
-            _ceilMesh.colors32 = _ceilColors;
+            _ceilMesh.colors32 = _ceilColors.Flush();
         }
 
         /// <summary>Point du monde 3D vu par la caméra 3D : coordonnées écran (0..1), vrai s'il est devant la caméra.</summary>
@@ -801,8 +872,18 @@ namespace AmongUs3D
             }
         }
 
+        /// <summary>Montre ou cache le sol peint avec les dessins du jeu (la carte modélisée a le sien).</summary>
+        public void ShowFloor(bool on)
+        {
+            if (_floorGo != null && _floorGo.activeSelf != on) _floorGo.SetActive(on);
+        }
+
+        /// <summary>Jusqu'où l'on voit autour du joueur ; le sol se fond dans le noir juste avant.</summary>
+        public float ViewHalf { get; private set; }
+        /// <summary>Demi-côté des textures du sol, et leur centre dans le monde.</summary>
         public float FloorHalf => _floorHalf;
-        public float FloorCenterX { get; private set; }
+        public int FloorPixels => _rtSize;
+        public float FloorCenterX { get; private set; } = float.NaN;
         public float FloorCenterY { get; private set; }
         /// <summary>Matériau du sol (texture de la carte vue de dessus), réutilisé par les faces de murs redressées.</summary>
         public Material FloorMaterial => _floorMat;
@@ -812,7 +893,8 @@ namespace AmongUs3D
         /// <summary>
         /// Rend la carte vue de dessus en masquant un instant les personnages d'origine : d'abord en entier (texture
         /// des murs et des meubles 3D), puis, pour le sol, sans les dessins déjà dressés en 3D (on verrait sinon la table
-        /// dessinée à plat sous la table 3D).
+        /// dessinée à plat sous la table 3D). Quand le sol n'a pas bougé, une seule des deux par image : de quoi suivre ce qui
+        /// s'anime sur la carte, pour deux fois moins de travail.
         /// </summary>
         public void RenderFloor(ProxySystem proxies, WallSystem walls)
         {
@@ -820,6 +902,12 @@ namespace AmongUs3D
             Texture wanted = twoPass ? _groundRT : _floorRT;
             if (_groundMat.mainTexture != wanted) _groundMat.mainTexture = wanted;
             if (_autoFloor) return; // mode de secours : la caméra du sol se rend toute seule
+            bool all = _floorStale || twoPass != _twoPass;
+            _floorStale = false;
+            _twoPass = twoPass;
+            _floorTurn = !_floorTurn;
+            if (!all && !twoPass && !_floorTurn) return;
+            bool whole = all || _floorTurn, ground = twoPass && (all || !_floorTurn);
             proxies.HideSourcesForFloor();
             // L'obscurité 2D du jeu ne doit pas être "peinte" sur le sol (la 3D a sa propre vision).
             MeshRenderer shadow = Game.ShadowQuad;
@@ -828,9 +916,12 @@ namespace AmongUs3D
             catch { shadowWasOn = false; }
             try
             {
-                _floorCam.targetTexture = _floorRT;
-                _floorCam.Render();
-                if (twoPass)
+                if (whole)
+                {
+                    _floorCam.targetTexture = _floorRT;
+                    _floorCam.Render();
+                }
+                if (ground)
                 {
                     walls.HideArtForGround();
                     try
