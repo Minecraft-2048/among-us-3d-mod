@@ -4,14 +4,42 @@ Mod **client** pour Among Us (Windows, BepInEx 6) qui remplace la vue de dessus 
 première personne** : la souris dirige la caméra comme dans Minecraft, les murs et les meubles ont du volume,
 et les joueurs sont de vrais petits personnages 3D.
 
-![La Cafétéria de The Skeld en vue 3D](docs/images/cafeteria.jpg)
+![Le réfectoire de la carte modélisée](docs/images/carte3d-refectoire.jpg)
+
+## Deux décors au choix : F4 passe de l'un à l'autre
+
+**1. La carte modélisée** (The Skeld). Toute la carte est un vrai modèle 3D : cloisons à panneaux, plafonds bas et lampes,
+meubles et machines en volume, contours noirs, lumière et ombres calculées à l'avance, sols brillants qui reflètent la salle.
+
+| Administration | Oxygène |
+|---|---|
+| ![Administration](docs/images/carte3d-administration.jpg) | ![Oxygène](docs/images/carte3d-oxygene.jpg) |
+| **Sécurité** | **Réacteur** |
+| ![Sécurité](docs/images/carte3d-securite.jpg) | ![Réacteur](docs/images/carte3d-reacteur.jpg) |
+| **Infirmerie** | **Réserve** |
+| ![Infirmerie](docs/images/carte3d-infirmerie.jpg) | ![Réserve](docs/images/carte3d-reserve.jpg) |
+
+Ses meubles viennent du modèle [« Among Us - Map "The Skeld" »](https://sketchfab.com/3d-models/among-us-map-the-skeld-59a93886f9e74ff6836dff0c269da45f)
+de [Pablopcb](https://sketchfab.com/pablopcb), sous licence [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) (voir [Mentions](#mentions)).
+
+**2. Le décor fait avec les dessins du jeu** (toutes les cartes). Le mod construit la 3D à partir des dessins et des collisions
+de ton jeu : façades redressées, murs habillés aux mêmes couleurs, meubles en volume peints avec leur vrai dessin.
+
+| Un réfectoire | Une salle des machines, à la 3e personne |
+|---|---|
+| ![Réfectoire](docs/images/dessins-refectoire.jpg) | ![Salle des machines](docs/images/dessins-machines.jpg) |
+| **Une réserve** | **Une porte fermée** |
+| ![Réserve](docs/images/dessins-reserve.jpg) | ![Porte](docs/images/dessins-porte.jpg) |
+
+> Toutes ces images sont calculées avec le vrai code du mod, mais **hors du jeu**, par son banc d'essai (`tests/banc`).
+> Celles du second décor montrent un petit vaisseau inventé pour les essais : dans le jeu, ce sont les dessins de ta carte.
+
+Les joueurs, les cadavres, les chapeaux et les fantômes sont aussi en 3D (photos prises en jeu avec la version 1.1 ; le
+décor a beaucoup changé depuis) :
 
 | Un autre joueur | Un cadavre à signaler |
 |---|---|
 | ![Personnage 3D](docs/images/personnage-3d.jpg) | ![Cadavre 3D](docs/images/cadavre-3d.jpg) |
-
-**Nouveau dans la 1.1** : chapeaux en volume (ici une couronne, de côté, de face et de dos), fantômes 3D quand
-on est mort, touches du clavier écrites sur les boutons, et la caresse de l'animal enfin visible.
 
 ![Chapeau 3D vu de côté, de face et de dos](docs/images/chapeau-3d.jpg)
 
@@ -29,13 +57,14 @@ Les autres joueurs n'ont **pas** besoin du mod et ne voient aucune différence.
 
 | Élément | En 3D |
 |---|---|
-| **Caméra** | Première personne (ou troisième personne avec F6). La souris tourne la caméra, haut/bas compris. En troisième personne, elle tourne autour du personnage : regarder vers le bas la fait monter, comme dans Minecraft. Elle **ne traverse jamais les murs** ni le plafond : contre une cloison, elle se rapproche du personnage, qui s'efface s'il bouche la vue. La **molette** la rapproche ou l'éloigne ; tout près, on passe en première personne. |
+| **Caméra** | Première personne (ou troisième personne avec F6). La souris tourne la caméra, haut/bas compris. En troisième personne, elle tourne autour du personnage : regarder vers le bas la fait monter, comme dans Minecraft. Elle **ne traverse jamais les murs** ni le plafond et passe sous le dessus des portes : contre une cloison, elle se rapproche du personnage, qui s'efface s'il bouche la vue, puis elle s'éloigne de nouveau en douceur. La **molette** la rapproche ou l'éloigne ; tout près, on passe en première personne. |
 | **Déplacements** | Relatifs à la caméra : avancer, reculer, pas de côté. La vitesse et les collisions restent celles du jeu. |
-| **Murs** | Construits là où le personnage bute réellement. Leur dessin d'origine (fenêtres, consoles de tâches, portes, sièges…) est **redressé à la verticale**. Les portes apparaissent quand elles se ferment. Les murs sont **complets** : les trous dans un mur droit et les côtés de salle dont la cloison est en retrait sont refermés à pleine hauteur, et de petits raccords ferment les fentes entre deux murs voisins. Vus d'en haut, les murs ont un **dessus** : on ne voit plus leur dessin couché au sol entre la façade et l'arrière, et les blocs fermés (blocs de mur, tas d'or de la chambre forte de The Airship) ont un couvercle peint avec leur dessin. Sur Polus, les trous d'un mur droit (couloirs couverts) deviennent des **fenêtres** : un appui et un linteau, on voit dehors au travers comme en 2D. |
-| **Portes** | Une porte fermée est **debout** dans son encadrement, avec son dessin (portes de sabotage, portes de décontamination de MIRA HQ et de Polus…). Elle s'efface quand elle s'ouvre. |
-| **Plafond** | Sur les cartes d'intérieur, un plafond à dalles et à luminaires ferme les salles. Il s'efface quand la caméra de la 3e personne monte au-dessus des murs. |
-| **Meubles** | De **vrais objets modelés en 3D**, comme dans Blender : tables rondes à pied central entourées de bancs, bouton d'urgence en dôme rouge, consoles inclinées, caisses à cadre, lits (même collés à une cloison), chaises de bureau. Les meubles non reconnus gardent leur forme, avec des arêtes arrondies et une plinthe, y compris les objets adossés à un mur (cœur du réacteur, pupitre de la sécurité…). Les **meubles hauts** (distributeurs de MIRA HQ, armoires, machines) ont leur vraie hauteur, et leur dessin se plaque sur leur façade sans déformation. Le dessus et les faces avant restent peints avec le dessin du jeu. Un meuble dessiné dans le contour même de la pièce (lits de l'infirmerie de The Airship, tas de caisses de la réserve de Polus, placard, évier) devient un **bloc bas** peint avec son dessin devant et dessus, au lieu d'un mur de 2 m portant son image. |
-| **Sol** | La carte 2D d'origine (bouches d'aération, surbrillances, décor) est plaquée au sol, mise à jour en direct, **sans les meubles ni les portes** déjà dressés en 3D : on ne voit plus la table dessinée à plat sous la table 3D. Quand le dessin d'un meuble fait partie de l'image de la pièce (tables de la cafétéria et lits de l'infirmerie de The Skeld), une ombre douce le recouvre sous le meuble 3D (aux coins arrondis pour une table entourée de chaises). Les murs sont peints de la même façon (un pupitre posé devant un mur n'y est plus recopié), et le dessin plaqué sur le dessus des meubles est calé sur la hauteur que montre leur dessin. |
+| **Carte modélisée** | Sur **The Skeld**, la carte entière est un modèle 3D (**F4** passe au décor fait avec les dessins, et inversement, même en pleine partie ; le choix est retenu). Ses murs sont calés sur ceux du jeu, là où le personnage bute vraiment, et ses meubles sur leurs collisions : seule l'apparence change. La lumière, les ombres et les ombres d'angle sont calculées à l'avance salle par salle. Les portes coulissent, les écrans et les tubes restent allumés dans le noir, les lampes s'éteignent avec le sabotage des lumières, et les bouches d'aération et les objets à utiliser s'éclairent comme dans le jeu. La version retournée de la carte (« dlekS ehT ») est reconnue. |
+| **Murs** | Construits là où le personnage bute réellement. Leur dessin d'origine (fenêtres, consoles de tâches, portes, sièges…) est **redressé à la verticale**. Les portes apparaissent quand elles se ferment. Les murs sont **complets** : les trous dans un mur droit et les côtés de salle dont la cloison est en retrait sont refermés à pleine hauteur, et de petits raccords ferment les fentes entre deux murs voisins. Vus d'en haut, les murs ont un **dessus** : on ne voit plus leur dessin couché au sol entre la façade et l'arrière, et les blocs fermés (blocs de mur, tas d'or de la chambre forte de The Airship) ont un couvercle peint avec leur dessin. Sur Polus, les trous d'un mur droit (couloirs couverts) deviennent des **fenêtres** : un appui et un linteau, on voit dehors au travers comme en 2D. Sur les cartes d'intérieur, ils sont **habillés** : au-dessus de la façade dessinée et sur les côtés de la pièce, que le jeu ne dessine jamais, des panneaux, des lames, une corniche et une plinthe en relief prennent les couleurs de la salle, relevées sur ses dessins. |
+| **Portes** | Une porte fermée est **debout** dans son encadrement, avec son dessin (portes de sabotage, portes de décontamination de MIRA HQ et de Polus…). Elle s'efface quand elle s'ouvre. Le passage a un vrai encadrement : deux montants et un dessus de porte aux couleurs de chaque salle. Les portes que le jeu ne montre que par la tranche (passages est-ouest) ont de vrais battants. |
+| **Plafond et lumière** | Sur les cartes d'intérieur, un plafond à dalles ferme les salles, avec de vraies **lampes** au-dessus des endroits où l'on marche. Chaque lampe éclaire sa salle : lumière teintée par la couleur des murs, **ombres douces** au pied des murs et sous les meubles, coins plus sombres. Le plafond s'efface quand la caméra de la 3e personne monte au-dessus des murs. |
+| **Meubles** | De **vrais objets modelés en 3D**, comme dans Blender : tables rondes à pied central entourées de bancs, bouton d'urgence en dôme rouge, consoles inclinées, caisses à cadre, lits (même collés à une cloison), chaises de bureau. Les meubles non reconnus gardent leur forme, avec des arêtes arrondies et une plinthe, y compris les objets adossés à un mur (cœur du réacteur, pupitre de la sécurité…). Le mod **mesure chaque dessin** avant de le poser : largeur, hauteur du dessus et de la face avant, couleurs. Le dessin tombe donc à sa place, sur la bonne face ; les faces que le jeu ne montre jamais (côtés, arrière) prennent la face avant en miroir ou sa couleur unie, jamais un bout de sol. Les objets ronds (colonnes, bidons, cuves) sont vraiment ronds. Tous ont un **contour noir**, comme dans un dessin animé. Les **meubles hauts** (distributeurs de MIRA HQ, armoires, machines) ont leur vraie hauteur. Un meuble dessiné dans le contour même de la pièce (lits de l'infirmerie de The Airship, tas de caisses de la réserve de Polus, placard, évier) devient un **bloc bas** peint avec son dessin devant et dessus, au lieu d'un mur de 2 m portant son image. |
+| **Sol** | La carte 2D d'origine (bouches d'aération, surbrillances, décor) est plaquée au sol, mise à jour en direct, **sans les meubles ni les portes** déjà dressés en 3D : on ne voit plus la table dessinée à plat sous la table 3D. Quand le dessin d'un meuble fait partie de l'image de la pièce (tables de la cafétéria et lits de l'infirmerie de The Skeld), il est **effacé** : le carrelage voisin, copié en suivant ses joints, le remplace. Ce qui dépasse du meuble dans le dessin (les feuilles d'une plante) est découpé et dressé debout. S'il n'y a pas de sol semblable à côté, une ombre douce le recouvre. Les murs sont peints de la même façon (un pupitre posé devant un mur n'y est plus recopié), et le dessin plaqué sur le dessus des meubles est calé sur la hauteur que montre leur dessin. |
 | **Relief** | Sur **The Fungle**, le terrain a de vrais niveaux : les hauteurs que l'on atteint par les échelles sont au-dessus de la jungle, la falaise monte (en pente raide), et la caméra s'élève quand on grimpe. |
 | **Personnages** | Vrais modèles 3D aux couleurs du joueur : corps, visière, sac à dos, jambes qui marchent, contour noir. Les cadavres aussi (demi-corps et os). Le nom reste affiché au-dessus. Une petite ombre ronde les pose sur le sol. |
 | **Animations** | Elles sont jouées **en 3D**. Quand un joueur est tué, son corps **tombe à plat** sur le sol, dans la direction où il regardait, avec un petit rebond. Tué par la **Vipère**, le corps s'affaisse, verdit et **se dissout** dans une flaque d'acide, au rythme du jeu. Les joueurs **sautent dans les bouches d'aération** et en ressortent, grimpent aux échelles dos à toi, et apparaissent en grandissant. |
@@ -71,6 +100,7 @@ Les touches de déplacement sont celles du jeu (ZQSD / WASD / flèches, selon te
 | Caméra à la souris oui / non | **F8** (sans la souris : gauche / droite tournent la caméra) |
 | Sensibilité de la caméra − / + | **F10** / **F11** |
 | 3D / 2D | **F5** (dans l'inventaire : aperçu du personnage en 3D / 2D) |
+| Changer de décor sur The Skeld : carte modélisée / dessins du jeu | **F4** |
 | 1re / 3e personne | **F6** |
 | Rapprocher / éloigner la caméra de la 3e personne | **Molette** (tout près = 1re personne ; depuis la 1re personne, molette vers soi = 3e personne) |
 | Mini-carte | **F7** |
@@ -132,6 +162,11 @@ petit menu **Plein écran / Fenêtré** avec les touches assignées, comme une f
   soute (grande pile, valises, coffre) vue de dessus et de biais ; le palier gauche de la salle de la plateforme vu de
   dessus et de biais ; sur The Fungle, le tour des 15 salles, puis la réserve, les plaques, les rochers, les cristaux,
   les champignons et la plage vus de dessus et de biais.
+- **Version 1.6 : pas encore essayée en jeu.** Elle a été vérifiée hors du jeu : la carte modélisée et une carte d'essai rendues
+  avec le vrai code du mod (toutes les salles, passage d'un décor à l'autre, carte retournée), plus de 250 tests de calcul,
+  2,2 millions de positions de la caméra de la 3e personne ; chaque fonction que le mod appelle existe dans les versions
+  officielles PC et Android du jeu, ou est recréée par BepInEx comme dans la 1.5.1. À regarder en jeu : le calage de la
+  carte modélisée sur la vraie carte, les couleurs et la fluidité.
 - **Pas encore essayé** : Polus et The Airship en vraie partie (seulement en Entraînement) et les versions Steam / Epic.
   Pour la version 1.4 : le fantôme qui suit un joueur (il faut une vraie partie), la montée d'une échelle de The Fungle. Pour la version 1.3 : les échelles et
   l'apparition (il n'y a pas d'échelle sur The Skeld), le saut d'un autre joueur dans une bouche (essayé seulement
@@ -167,6 +202,12 @@ Ouvre-le avec un éditeur de texte (jeu fermé). Les plus utiles :
 | `TouchesSurLesBoutons` | `true` | Touches du clavier écrites sur les boutons du jeu. |
 | `RegarderLAnimalCaresse` | `true` | En 1re personne, la caméra se tourne vers l'animal pendant la caresse. |
 | `Fleches3D` | `true` | Flèches de sabotage orientées selon la caméra ; `false` = flèches de la vue de dessus. |
+| `CarteModelisee` / `ChangerDeDecor` | `true` / `F4` | The Skeld entièrement modélisée en 3D ; `false` = décor fait avec les dessins du jeu. La touche change en jeu et le choix est retenu ici. |
+| `RefletsAuSol` / `HaloDesLampes` | `Auto` / `true` | Carte modélisée : sols brillants qui reflètent la salle (`Never` = sans), halo autour des lampes. |
+| `MursHabilles` | `true` | Panneaux, corniche et plinthe aux couleurs de la salle sur les murs que le jeu ne dessine pas ; `false` = murs lisses d'une seule couleur. |
+| `LumiereDesSalles` | `true` | Lampes, lumière teintée par la salle et ombres douces ; `false` = éclairage uniforme. |
+| `ContoursNoirs` | `true` | Traits noirs autour des meubles et le long des murs. |
+| `MesurerLesDessins` | `true` | Mesure chaque dessin pour le poser à sa place et assortir les faces cachées ; `false` = formes et couleurs par défaut. |
 | `MursDebout` | `true` | Dessin des murs redressé ; `false` = ancien rendu à plat. |
 | `Decor3D` | `true` | Meubles modelés en 3D ; `false` = anciens blocs extrudés. |
 | `MursComplets` | `true` | Murs restés bas complétés à pleine hauteur (cartes d'intérieur ; sur Polus, seulement les fenêtres), raccords entre murs, objets adossés aux murs en volume ; `false` = rendu de la version 1.2. |
@@ -184,7 +225,7 @@ Ouvre-le avec un éditeur de texte (jeu fermé). Les plus utiles :
 | `Animations3D` | `true` | Chute des corps, dissolution par la Vipère, bouches d'aération, échelles et apparition en 3D ; `false` = cadavre debout, images plates pendant ces animations. |
 | `MursExterieurs` | `Auto` | Murs aux limites de la carte (cartes d'intérieur seulement en `Auto`). |
 | `HauteurDesMurs` / `HauteurDesObstacles` | `2` / `0.3` | Hauteur des murs et des meubles. |
-| `DistanceDeVueDuSol` / `ResolutionDuSol` | `14` / auto | Zone et finesse du décor (à baisser si le jeu rame). |
+| `DistanceDeVueDuSol` / `ResolutionDuSol` | `0` / `0` | Zone et finesse du décor. `0` = automatique : 18 et 4096 avec une vraie carte graphique, 14 et 2048 sinon (à baisser si le jeu rame). |
 | `SimulerLaVision` / `LumiereDansLObscurite` | `true` / `0.16` | Vision du jeu et luminosité hors vision. |
 | `Vue2DDansLesBouches` | `false` | `true` = retour en 2D dans les bouches d'aération (ancien comportement). |
 | `MiniCarteAuDemarrage` / `TailleMiniCarte` | `true` / `0.28` | Mini-carte. |
@@ -201,12 +242,19 @@ Le journal est **`BepInEx/LogOutput.log`**. **F9** y écrit un diagnostic comple
 | Les personnages 3D ne te plaisent pas | `Personnages3D = false`. |
 | Un chapeau 3D a une forme bizarre | `Chapeaux3D = false` remet les chapeaux plats. |
 | Un meuble 3D a une forme bizarre | `Decor3D = false` remet les blocs simples. |
-| Le jeu rame | `AntiCrenelage = 0`, `ResolutionDuSol = 1024`, `DistanceDeVueDuSol = 10`, `MiniCarteAuDemarrage = false`, puis `SolSansLesMeubles = false`. |
+| La carte modélisée a un mur ou un meuble mal placé | **F4** revient au décor fait avec les dessins ; envoie le journal (ligne « Carte modélisée prête »). |
+| Le jeu rame | `RefletsAuSol = Never` avec la carte modélisée ; sinon `AntiCrenelage = 0`, `ResolutionDuSol = 1024`, `DistanceDeVueDuSol = 10`, `MiniCarteAuDemarrage = false`, puis `SolSansLesMeubles = false`. |
 | The Fungle a l'air bizarre | `Relief = false` remet la carte à plat. |
 | « Trop d'erreurs : vue 3D désactivée » | Le mod s'est mis en sécurité : envoie `LogOutput.log`. |
 
 ## Limites connues
 
+- La carte modélisée n'existe que pour The Skeld : MIRA HQ, Polus, The Airship et The Fungle gardent le décor fait avec leurs
+  dessins. Ce n'est pas la copie exacte du jeu : ses meubles sont ceux du modèle de Pablopcb, et certains objets de tâche
+  sont signalés par un repère lumineux.
+- Le style reste celui d'un dessin animé, pas d'une photo : un mod ne peut utiliser que les effets graphiques présents dans
+  Among Us, un jeu en 2D. La lumière est calculée à l'avance : un personnage qui passe sous une lampe ne projette pas
+  d'ombre à sa forme, seulement une ombre ronde.
 - Les décors d'Among Us sont des dessins 2D : de très près, le dessin redressé des murs est flou.
 - La combinaison est peinte sur le corps 3D d'après son dessin de profil : ses petits détails sont simplifiés.
 - Dans l'inventaire, l'animal reste en 2D à côté du personnage 3D.
@@ -220,7 +268,6 @@ Le journal est **`BepInEx/LogOutput.log`**. **F9** y écrit un diagnostic comple
 - Dans la soute de The Airship, les valises adossées au mur sud ne montrent leur dessin que sur leur dessus : le jeu ne
   dessine que leurs faces tournées vers ce mur, et on les voit de dos. Les deux caisses posées devant les casiers du
   nord-est font partie du mur nord : des blocs de sa hauteur.
-- Les portes vues par la tranche en 2D (passage est-ouest) sont des panneaux gris unis.
 
 ---
 
@@ -251,12 +298,30 @@ Tests de la partie mathématique (aucun jeu requis) :
 dotnet run --project tests/AmongUs3D.Tests.csproj -c Release
 ```
 
+Banc d'essai visuel (aucun jeu requis) : il construit une petite carte inventée avec le vrai code du mod, sur une imitation
+des fonctions d'Unity, et enregistre des photos :
+
+```bash
+dotnet run --project tests/banc -c Release -- photos
+```
+
+La carte modélisée est déjà prête dans `cartes3d/skeld/integre`, que la compilation range dans la DLL. Pour la refaire
+(changer une couleur, un meuble, une lampe), voir [`cartes3d/LISEZMOI.md`](cartes3d/LISEZMOI.md).
+
 | Fichier | Rôle |
 |---|---|
 | `src/Plugin.cs` | Point d'entrée BepInEx |
 | `src/View3D.cs` | Chef d'orchestre : quand activer la 3D, mise à jour à chaque image |
 | `src/Rig.cs` | Caméras : 3D, sol (carte vue de dessus), interface, mini-carte |
 | `src/WallSystem.cs` | Collisions de la carte → murs, faces redressées, meubles, portes, éclairage |
+| `src/WallSystem.Decor.cs` | Habillage des murs salle par salle, encadrement des portes, plafond, lampes, ombres du sol |
+| `src/WallSystem.Measure.cs`, `src/MapPhoto.cs` | Photo des dessins de la carte : mesure des meubles et couleurs (testé) |
+| `src/WallSystem.Paint.cs`, `src/PaintedPrism.cs` | Meubles peints : chaque face reçoit la bonne partie du dessin (testé) |
+| `src/WallSystem.Props.cs`, `src/CleanFloor.cs` | Meubles posés sur le sol, et carrelage remis à leur place dans le dessin (testé) |
+| `src/WalkGrid.cs`, `src/RoomLight.cs` | Plan praticable et salles, lumière et ombres douces (testés) |
+| `src/ModelMap.cs`, `src/ModelView.cs`, `src/ModelView.Props.cs` | Carte modélisée : lecture et calage sur les murs du jeu (testés), affichage, portes, conduits |
+| `src/MapSchedule.cs` | Quand construire le décor (pendant le chargement ou l'intro) et quand l'afficher (testé) |
+| `src/ChaseCamera.cs` | Place de la caméra de la 3e personne |
 | `src/WallRules.cs` | Règles pures (testées) : côté praticable, murs à compléter, objets adossés |
 | `src/Terrain.cs` | Relief (testé) : zones praticables, niveaux déduits des échelles |
 | `src/ProxySystem.cs` | Joueurs, animaux, cadavres |
@@ -266,6 +331,8 @@ dotnet run --project tests/AmongUs3D.Tests.csproj -c Release
 | `src/Controls.cs`, `src/MovementPatch.cs` | Caméra (souris, clavier, tactile) et déplacements relatifs à la caméra |
 | `src/Game.cs`, `src/InputCompat.cs` | Accès protégé au jeu et aux entrées |
 | `src/MathUtil.cs` | Mathématiques pures (testées) |
+| `cartes3d/` | Carte modélisée : plan, meubles, matières et calcul de la lumière |
+| `tests/`, `tests/banc/` | Tests de calcul, banc d'essai visuel |
 
 ---
 
@@ -274,6 +341,12 @@ dotnet run --project tests/AmongUs3D.Tests.csproj -c Release
 Mod de fan, sous licence [MIT](LICENSE). This mod is not affiliated with Among Us or Innersloth LLC, and the
 content contained therein is not endorsed or otherwise sponsored by Innersloth LLC. Portions of the materials
 contained herein are property of Innersloth LLC. © Innersloth LLC.
+
+**Carte modélisée** : This work is based on ["Among Us - Map "The Skeld""](https://sketchfab.com/3d-models/among-us-map-the-skeld-59a93886f9e74ff6836dff0c269da45f)
+by [Pablopcb](https://sketchfab.com/pablopcb) licensed under [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/).
+Modifications : ses meubles ont été replacés sur les collisions du jeu et repeints ; les murs, les sols, les plafonds, les
+lampes, les matières et la lumière ont été refaits pour le mod. La carte modélisée (`cartes3d/skeld/integre`) reste sous
+CC-BY 4.0. Le dessin de The Skeld appartient à Innersloth LLC.
 
 Comme le demande la [politique des mods d'Innersloth](https://www.innersloth.com/among-us-mod-policy/), le mod affiche
 le tampon des mods d'Among Us, en haut à droite du jeu.

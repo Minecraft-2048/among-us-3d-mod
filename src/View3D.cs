@@ -28,6 +28,10 @@ namespace AmongUs3D
 
         private readonly Controls _controls = new Controls();
         private readonly WallSystem _walls = new WallSystem();
+        private readonly ModelView _model = new ModelView();
+        private readonly MapSchedule _schedule = new MapSchedule();
+        private MonoBehaviour _mapRoot;
+        private bool _modelTried; // le modèle de la carte en cours a déjà été préparé (ou refusé)
         private readonly ProxySystem _proxies = new ProxySystem();
         private readonly InventoryPreview _inventory = new InventoryPreview();
         private readonly OnScreenButtons _buttons = new OnScreenButtons();
@@ -60,11 +64,13 @@ namespace AmongUs3D
         // Zoom de la 3e personne (molette) : 1 = distance des réglages ; enregistré quand la molette s'arrête.
         private const float ZoomMin = 0.4f, ZoomMax = 2.6f;
         private float _zoom = -1f, _zoomSaveAt = -1f, _ownAlpha = 1f;
+        private float _chase = -1f, _chaseX, _chaseY; // vue de derrière : distance de la caméra, et où était le personnage
+        private bool _wasThird;
         private readonly System.Collections.Generic.List<Vector2> _ventArrowsAt = new System.Collections.Generic.List<Vector2>();
 
         // Délégués créés une seule fois (évite des allocations à chaque image).
         private readonly Func<float, float, bool> _isOverButton;
-        private readonly Action _toggle3D, _toggleCamera, _toggleMinimap;
+        private readonly Action _toggle3D, _toggleCamera, _toggleMinimap, _toggleMapStyle;
 
         public static void Create() => Instance = new View3D();
 
@@ -77,6 +83,7 @@ namespace AmongUs3D
             _toggle3D = Toggle3D;
             _toggleCamera = ToggleCamera;
             _toggleMinimap = ToggleMinimap;
+            _toggleMapStyle = ToggleMapStyle;
         }
 
         // ------------------------------------------------------------------ protections
@@ -100,6 +107,15 @@ namespace AmongUs3D
             if (now - _errorWindowStart > 10f) { _errorWindowStart = now; _errors = 0; }
             _errors++;
             if (_errors <= 3) AmongUs3DPlugin.Logger.LogError("Erreur AmongUs3D : " + e);
+            if (_errors >= 12 && _model.Shown)
+            {
+                // la carte modélisée n'est qu'une apparence : on l'abandonne avant de renoncer à toute la 3D
+                AmongUs3DPlugin.Logger.LogError("Carte modélisée abandonnée pour cette partie (erreurs répétées) : le décor fait avec les dessins du jeu la remplace.");
+                try { _model.Clear(); } catch { /* ignoré */ }
+                _modelTried = true;
+                _errors = 0;
+                return;
+            }
             if (_errors < 30 || _failSafe) return;
             // Trop d'erreurs : on rend la main au jeu normal plutôt que de le gêner.
             _failSafe = true;
@@ -130,10 +146,22 @@ namespace AmongUs3D
             bool haunting = minigame && Game.Haunting(out haunted);
             bool fullscreenUi = _inWorld && (Game.CutsceneOpen || (minigame && !haunting && !ModConfig.TasksOver3D.Value));
             bool inVentNow = _inWorld && Game.InVent(_local);
-            bool render = _want3D && _inWorld && !fullscreenUi && !(inVentNow && ModConfig.Show2DInVent.Value) && !_failSafe;
+            bool covered = fullscreenUi || (inVentNow && ModConfig.Show2DInVent.Value);
 
-            if (render && !EnsureRig()) render = false;
-            if (render && map.Pointer != _mapPtr) BuildMap(map, lobby);
+            // Le décor se prépare dès que la carte est là, même pendant le chargement ou l'intro (voir MapSchedule).
+            IntPtr here = map != null ? map.Pointer : IntPtr.Zero;
+            MapSchedule.Step step = _schedule.Next(here, _mapPtr, _want3D && _inWorld && !_failSafe, covered,
+                                                   ModConfig.ModeledMap.Value && !lobby && !_modelTried, _walls.BlankPhoto, out bool render);
+            if (render || step != MapSchedule.Step.None)
+            {
+                if (!EnsureRig()) render = false;
+                else if (step == MapSchedule.Step.Walls || here != _mapPtr) // la caméra du jeu a pu changer : tout est alors à refaire
+                {
+                    BuildMap(map, lobby);
+                    render = false; // affiché à l'image suivante
+                }
+                else if (step == MapSchedule.Step.Model) PrepareModel();
+            }
             if (render && !_active) Activate();
             else if (!render && _active) Deactivate();
 
@@ -188,7 +216,8 @@ namespace AmongUs3D
             TankMode = _controls.TankActive;
 
             bool showButtons = ButtonsEnabled() && _inWorld && !fullscreenUi && !_failSafe;
-            _buttons.Update(_main, showButtons, _want3D, _third, _minimap, _toggle3D, _toggleCamera, _toggleMinimap);
+            _buttons.Update(_main, showButtons, _want3D, _third, _minimap, HasModel, ModConfig.ModeledMap.Value,
+                            _toggle3D, _toggleCamera, _toggleMinimap, _toggleMapStyle);
 
             // Touches du clavier écrites sur les boutons du jeu (Tuer, Sabotage...)
             _keyHints.Update(ModConfig.KeyHintsOnButtons.Value && !Platform.IsMobile && _inWorld && !_failSafe);
@@ -293,6 +322,7 @@ namespace AmongUs3D
             }
             if (InputCompat.KeyDown(ModConfig.KeyToggleCamera.Value)) ToggleCamera();
             if (InputCompat.KeyDown(ModConfig.KeyToggleMinimap.Value)) ToggleMinimap();
+            if (InputCompat.KeyDown(ModConfig.KeyMapStyle.Value)) ToggleMapStyle();
             if (InputCompat.KeyDown(ModConfig.KeyMouseCapture.Value))
             {
                 bool on = _controls.SetMouseLook(!_controls.MouseLook);
@@ -496,9 +526,44 @@ namespace AmongUs3D
 
         private void ToggleMinimap() => _minimap = !_minimap;
 
+        /// <summary>La carte en cours peut-elle être montrée avec son modèle 3D ?</summary>
+        private bool HasModel => _inWorld && !_isLobby && _walls.Kind == MapKind.Skeld && (!_modelTried || _model.Ready);
+
+        /// <summary>Passe de la carte modélisée au décor fait avec les dessins du jeu, et inversement.</summary>
+        private void ToggleMapStyle()
+        {
+            if (!_inWorld) return;
+            if (!HasModel)
+            {
+                Game.Notify("Décor : la carte modélisée n'existe que pour The Skeld");
+                return;
+            }
+            ModConfig.ModeledMap.Value = !ModConfig.ModeledMap.Value;
+            Game.Notify(ModConfig.ModeledMap.Value ? "Décor : carte modélisée en 3D (modèle de Pablopcb, CC-BY 4.0)" : "Décor : dessins du jeu");
+        }
+
+        /// <summary>Prépare la carte modélisée, une seule fois par carte et seulement si elle est demandée. Rien ne s'affiche encore.</summary>
+        private void PrepareModel()
+        {
+            if (_modelTried || _isLobby || !ModConfig.ModeledMap.Value) return;
+            _modelTried = true;
+            if (U.Alive(_mapRoot)) _model.Build(_mapRoot, _walls.Kind, _walls, _rig.Root.transform, _layer3D);
+        }
+
+        /// <summary>Montre le décor choisi (carte modélisée ou dessins du jeu). Vrai si c'est la carte modélisée.</summary>
+        private bool ApplyMapStyle()
+        {
+            PrepareModel(); // sans effet si elle est déjà prête
+            bool want = ModConfig.ModeledMap.Value && !_isLobby && _model.Ready;
+            _model.Show(want);
+            _walls.SetRendered(!want);
+            _rig.ShowFloor(!want);
+            return want;
+        }
+
         private void DumpDiagnostics()
         {
-            Diagnostics.Dump(_rig, _walls, _proxies, _controls, _keyHints, _layer3D, _layerMini, _active, _want3D, _local, _main);
+            Diagnostics.Dump(_rig, _walls, _model, _proxies, _controls, _keyHints, _layer3D, _layerMini, _active, _want3D, _local, _main);
         }
 
         // ------------------------------------------------------------------ cycle de vie
@@ -532,13 +597,19 @@ namespace AmongUs3D
             }
         }
 
+        /// <summary>Calques montrés par le sol 3D : ceux du jeu, sans l'obscurité 2D ni l'interface.</summary>
+        private int FloorMask(int gameMask) => gameMask & ~_floorHidden.Get(ModConfig.FloorHiddenLayers.Value) & ~_rig.UiMask();
+
         private void BuildMap(MonoBehaviour map, bool lobby)
         {
             _mapPtr = map.Pointer;
+            _mapRoot = map;
             _isLobby = lobby;
+            _model.Clear();
+            _modelTried = false;
             try
             {
-                _walls.Build(map, lobby, _rig.Root.transform, _layer3D, _rig.FloorMaterial, _rig.GroundMaterial);
+                _walls.Build(map, lobby, _rig.Root.transform, _layer3D, _rig.FloorMaterial, _rig.GroundMaterial, _rig.MapCamera(FloorMask(_main.cullingMask)));
             }
             catch (Exception e)
             {
@@ -580,6 +651,9 @@ namespace AmongUs3D
         private void TearDown()
         {
             Deactivate();
+            _model.Clear();
+            _modelTried = false;
+            _mapRoot = null;
             _walls.Clear();
             _proxies.Clear();
             _rig?.Destroy();
@@ -624,7 +698,8 @@ namespace AmongUs3D
             bool simulate = ModConfig.SimulateVision.Value;
             bool full = !simulate || _isLobby || Game.IsDead(_local);
             float radius = full ? 1000f : Game.LightRadius(_local, 4f);
-            float half = _rig.FloorHalf;
+            bool modeled = ApplyMapStyle(); // carte modélisée ou décor fait avec les dessins du jeu
+            float half = modeled ? 24f : _rig.ViewHalf;
             var vision = new VisionParams
             {
                 Cx = px, Cy = py, Radius = radius, Full = full,
@@ -642,6 +717,7 @@ namespace AmongUs3D
             if (!third)
             {
                 camZ = -M.Clamp(ModConfig.EyeHeight.Value, 0.1f, 3f);
+                if (modeled) camZ = MathF.Max(camZ, -(_model.Map.CeilingAt(px, py, 2f) - 0.2f));
                 // Pendant une caresse, la caméra recule un peu : l'animal est juste à nos pieds.
                 float wantPull = _petLook ? 0.8f : 0f;
                 _petPull += (wantPull - _petPull) * (1f - MathF.Exp(-dt * 5f));
@@ -655,33 +731,20 @@ namespace AmongUs3D
             }
             else
             {
-                // La caméra tourne autour de la tête du personnage : regarder vers le bas la fait monter
-                // (et inversement), comme la vue arrière de Minecraft. La molette règle son éloignement.
-                const float pivot = 0.55f;
+                // la molette règle l'éloignement
                 float zoom = _zoom > 0f ? _zoom : 1f;
                 float dist = M.Clamp(ModConfig.ThirdPersonDistance.Value, 0.5f, 8f) * zoom;
-                float h = pivot + (M.Clamp(ModConfig.ThirdPersonHeight.Value, 0.2f, 6f) - pivot) * zoom;
-                float rest = MathF.Atan2(h - pivot, dist) / M.Deg2Rad;
-                float reach = MathF.Sqrt(dist * dist + (h - pivot) * (h - pivot));
-                float er = M.Clamp(rest - pitch, -8f, 84f) * M.Deg2Rad;
-                float back = reach * MathF.Cos(er), rise = reach * MathF.Sin(er);
-                // La caméra ne traverse jamais un mur : elle se rapproche du personnage. Sous un plafond, elle
-                // ne le dépasse pas non plus ; sans plafond, elle peut monter au-dessus des murs.
-                float wallsTop = M.Clamp(ModConfig.WallHeight.Value, 0.3f, 10f);
-                bool roofed = CeilingWanted() && !terrain.Active;
-                float k = 1f;
-                if (back > 0.05f && (roofed || pivot + rise < wallsTop))
-                {
-                    float t = _walls.ClipFractionWide(px, py, px - fx * back, py - fy * back, 0.14f);
-                    if (t < 1f) k = MathF.Max(0.03f, t - 0.22f / back);
-                }
-                if (roofed && rise > 0.01f) k = MathF.Min(k, MathF.Max(0.03f, (wallsTop - 0.16f - pivot) / rise));
-                camX = px - fx * back * k;
-                camY = py - fy * back * k;
-                camZ = -MathF.Max(0.12f, pivot + rise * k);
-                lookPitch = pitch - rest; // regarde toujours la tête du personnage
-                ownDistance = reach * k;
+                float h = ChaseCamera.Pivot + (M.Clamp(ModConfig.ThirdPersonHeight.Value, 0.2f, 6f) - ChaseCamera.Pivot) * zoom;
+                ChaseCamera.Place at = ChaseCamera.Find(px, py, fx, fy, pitch, dist, h, M.Clamp(ModConfig.WallHeight.Value, 0.3f, 10f),
+                                                        modeled || (_walls.Roofed && !terrain.Active), _walls, modeled ? _model.Map : null);
+                if (!_wasThird || MathF.Abs(px - _chaseX) + MathF.Abs(py - _chaseY) > 1.5f) _chase = -1f; // on change de vue ou de lieu
+                _chaseX = px; _chaseY = py;
+                _chase = ownDistance = ChaseCamera.Glide(_chase, at, dt);
+                ChaseCamera.At(at, _chase, px, py, fx, fy, out camX, out camY, out float above);
+                camZ = -above;
+                lookPitch = at.Pitch;
             }
+            _wasThird = third;
             // Caméra collée au personnage (coin de mur, zoom au plus près) : il s'efface pour ne pas boucher la vue.
             float ownWanted = third ? M.Clamp01((ownDistance - 0.42f) / 0.3f) : 0f;
             _ownAlpha += (ownWanted - _ownAlpha) * (1f - MathF.Exp(-dt * 14f));
@@ -693,7 +756,9 @@ namespace AmongUs3D
 
             // ---- plafond (cartes d'intérieur) : il s'efface quand la caméra monte au-dessus des murs
             float wallTop = M.Clamp(ModConfig.WallHeight.Value, 0.3f, 10f);
-            _rig.UpdateCeiling(CeilingWanted() && !terrain.Active && camAbove < wallTop - 0.06f, px, py, wallTop, vision);
+            bool ceiling = !modeled && _walls.Roofed && !terrain.Active && camAbove < wallTop - 0.06f;
+            _rig.UpdateCeiling(ceiling, px, py, wallTop, vision, _walls.Light);
+            _walls.ShowLamps(ceiling);
 
             // ---- conduit : flèches 3D sur le sol vers les conduits voisins
             if (_ventView && Game.VentArrows(_ventArrowsAt, out Vector2 ventAt))
@@ -706,7 +771,10 @@ namespace AmongUs3D
 
             // ---- murs
             _walls.UpdateVisibility();
+            _walls.FaceCutouts(yaw);
             _walls.UpdateLighting(vision);
+            if (modeled)
+                _model.Update(vision, new ModelCamera { X = camX, Y = camY, Z = -camZ, Fx = fx * cp, Fy = fy * cp, Fz = sp }, _walls, dt);
 
             // ---- personnages
             int gameMask = _main.cullingMask;
@@ -714,13 +782,16 @@ namespace AmongUs3D
             {
                 Local = _local, CamX = camX, CamY = camY, Yaw = yaw, Vision = vision, ThirdPerson = third, OwnAlpha = _ownAlpha,
                 SimulateVision = simulate, GameMask = gameMask, MaxDistance = half * 1.2f, DeltaTime = dt, Walls = _walls,
+                Model = modeled ? _model : null,
             });
 
             // ---- sol (vue de dessus de la carte, sans les personnages ni l'interface)
-            int floorMask = gameMask & ~_floorHidden.Get(ModConfig.FloorHiddenLayers.Value) & ~_rig.UiMask();
-            _rig.UpdateFloor(px, py, vision, floorMask, terrain);
-            _walls.UpdateFaceUvs(_rig.FloorCenterX, _rig.FloorCenterY, _rig.FloorHalf);
-            _rig.RenderFloor(_proxies, _walls);
+            if (!modeled)
+            {
+                _rig.UpdateFloor(px, py, vision, FloorMask(gameMask), terrain);
+                _walls.UpdateFaceUvs(_rig.FloorCenterX, _rig.FloorCenterY, _rig.FloorHalf);
+                _rig.RenderFloor(_proxies, _walls);
+            }
 
             // ---- mini-carte
             Vector3 sprite = _local.transform.position;
@@ -731,16 +802,6 @@ namespace AmongUs3D
             {
                 _autoDiagDone = true;
                 DumpDiagnostics(); // une fois par session : aide à diagnostiquer sans clavier (Android)
-            }
-        }
-
-        private bool CeilingWanted()
-        {
-            switch (ModConfig.Ceiling.Value)
-            {
-                case ToggleMode.Always: return true;
-                case ToggleMode.Never: return false;
-                default: return _walls.Kind != MapKind.Polus && _walls.Kind != MapKind.Fungle;
             }
         }
 

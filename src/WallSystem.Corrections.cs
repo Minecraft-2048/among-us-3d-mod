@@ -145,6 +145,7 @@ namespace AmongUs3D
         private int RemoveInZone(List<(float X, float Y)> zone, float marge, HashSet<string> collisions, HashSet<string> pieces)
         {
             if (zone.Count < 3) return 0;
+            _removed.Add((zone, marge, collisions, pieces));
             float zx0 = float.MaxValue, zy0 = float.MaxValue, zx1 = float.MinValue, zy1 = float.MinValue;
             foreach ((float x, float y) in zone)
             {
@@ -231,6 +232,7 @@ namespace AmongUs3D
                 WallMesh wm = Commit(b, null, col, layer, false, mm.Name, art, art);
                 if (wm == null) continue;
                 any = true;
+                Furnish(wm);
                 if (!own) continue;
                 // texture propre : coordonnées fixes, matériau des sprites (la couleur des sommets donne l'éclairage)
                 Material mat = ObjectMaterial(mm.Collider);
@@ -293,18 +295,14 @@ namespace AmongUs3D
             return mat;
         }
 
-        /// <summary>Luminosité d'une face selon sa normale (lumière d'en haut, un peu du nord-ouest), comme dans Blender.</summary>
-        private static float BlockShade(float nx, float ny, float nz) => 0.55f + 0.45f * MathF.Max(0f, -0.30f * nx + 0.45f * ny + 0.84f * nz);
-
         /// <summary>
         /// Prisme droit posé sur le contour « sol », de la hauteur « base » à base + h, peint avec le dessin du jeu.
         /// Chaque coin a son point du dessin en bas (dessinBas, par défaut le coin lui-même) et en haut (dessinHaut, par
         /// défaut le coin décalé de h * k vers le nord) : une face avant montre exactement la face dessinée entre son bord
         /// du bas et son bord du haut, le dessus montre le dessus dessiné, même quand le dessin n'est pas une vraie
-        /// projection (dessus « tassé », caisse de biais, bidon rond). Avec une couleur « cotes », seules les faces
-        /// tournées vers le sud (celles que le dessin montre) et le dessus sont peintes ; les autres côtés, jamais dessinés
-        /// dans le jeu, prennent cette couleur unie. Faces nettes (sommets propres à chaque face). La peau peinte n'écrit
-        /// pas la profondeur (matériau des sprites) : un corps opaque, exactement dessous, cache ses faces du fond.
+        /// projection (dessus « tassé », caisse de biais, bidon rond). Seules les faces tournées vers le sud (celles que le
+        /// dessin montre) et le dessus sont peintes ; les autres côtés, jamais dessinés dans le jeu, prennent la couleur
+        /// « cotes », ou pour un objet rond le miroir de sa face avant. Arêtes soulignées d'un trait noir, comme les meubles.
         /// </summary>
         private bool AddPrism(string name, List<(float X, float Y)> sol, List<(float X, float Y)> dessinBas, List<(float X, float Y)> dessinHaut,
                               float z0, float h, float k, float[] cotes, int layer, bool fullArt = false)
@@ -313,64 +311,39 @@ namespace AmongUs3D
             if (n < 3 || h <= 0.01f) return false;
             if (dessinBas != null && dessinBas.Count != n) dessinBas = null;
             if (dessinHaut != null && dessinHaut.Count != n) dessinHaut = null;
-            var xs = new List<float>(n);
-            var ys = new List<float>(n);
-            var ax = new List<float>(n);
-            var ay = new List<float>(n);
-            var tx = new List<float>(n);
-            var ty = new List<float>(n);
+            var s = new PaintSpec { Z0 = z0 };
             for (int i = 0; i < n; i++)
             {
-                xs.Add(sol[i].X); ys.Add(sol[i].Y);
-                ax.Add(dessinBas != null ? dessinBas[i].X : sol[i].X); ay.Add(dessinBas != null ? dessinBas[i].Y : sol[i].Y);
-                tx.Add(dessinHaut != null ? dessinHaut[i].X : sol[i].X); ty.Add(dessinHaut != null ? dessinHaut[i].Y : sol[i].Y + h * k);
+                (float x, float y) = sol[i];
+                (float bx, float by) = dessinBas != null ? dessinBas[i] : (x, y);
+                (float tx, float ty) = dessinHaut != null ? dessinHaut[i] : (x, y + h * k);
+                s.Add(x, y, z0 + h, bx, by, tx, ty);
             }
-            if (Geo.SignedArea(xs, ys) < 0f) // sens direct : normales des côtés vers l'extérieur
-            {
-                xs.Reverse(); ys.Reverse(); ax.Reverse(); ay.Reverse(); tx.Reverse(); ty.Reverse();
-            }
-            var tris = new List<int>();
-            if (!Geo.Triangulate(xs, ys, tris)) return false;
+            Footprint f = PropShape.Analyze(s.X, s.Y);
+            s.Sides = n >= 12 && f.IsRound ? SideStyle.Project : SideStyle.Bands;
+            s.Body = s.Lid = cotes != null && cotes.Length >= 3 ? PackRgb(cotes[0], cotes[1], cotes[2]) : PackRgb(0.32f, 0.33f, 0.37f);
+            s.Ink = M.Clamp(0.05f * MathF.Min(2f * f.HalfWid, h), 0.012f, InkPen.Width);
+            var solid = new ShapeMesh();
+            var art = new ShapeMesh();
+            ShapeMesh ink = InkMaterial() != null ? new ShapeMesh() : null;
+            if (!PaintedPrism.Build(s, solid, art, ink)) return false;
 
-            bool plain = cotes != null && cotes.Length >= 3;
-            uint body = PackRgb(0.32f, 0.33f, 0.37f), side = plain ? PackRgb(cotes[0], cotes[1], cotes[2]) : body;
-            float zb = -z0, zt = -(z0 + h); // repère du mod : haut = -Z
-            float top = BlockShade(0f, 0f, 1f);
-            _b.Clear();
-            _bt.Clear();
-            for (int i = 0; i < n; i++)
-            {
-                _b.Vertex(xs[i], ys[i], zt, top, tx[i], ty[i]);
-                _b.Rgb.Add(body);
-                _bt.Vertex(xs[i], ys[i], zt, top, tx[i], ty[i]);
-            }
-            _b.Tris.AddRange(tris);
-            _bt.Tris.AddRange(tris);
-            for (int i = 0; i < n; i++)
-            {
-                int j = (i + 1) % n;
-                float dx = xs[j] - xs[i], dy = ys[j] - ys[i], len = MathF.Sqrt(dx * dx + dy * dy);
-                if (len < 1e-4f) continue;
-                float nx = dy / len, ny = -dx / len;
-                float shade = BlockShade(nx, ny, 0f);
-                bool drawn = !plain || ny < -0.05f; // face tournée vers le sud : le dessin du jeu la montre
-                foreach (Builder b in drawn ? new[] { _b, _bt } : new[] { _b })
-                {
-                    int b0 = b.Vertex(xs[i], ys[i], zb, shade, ax[i], ay[i]);
-                    int t0 = b.Vertex(xs[i], ys[i], zt, shade, tx[i], ty[i]);
-                    int b1 = b.Vertex(xs[j], ys[j], zb, shade, ax[j], ay[j]);
-                    int t1 = b.Vertex(xs[j], ys[j], zt, shade, tx[j], ty[j]);
-                    b.Quad(b0, t0, b1, t1);
-                    if (b == _b) for (int q = 0; q < 4; q++) _b.Rgb.Add(drawn ? body : side);
-                }
-            }
-            // corps opaque (écrit la profondeur, couleurs propres) puis peau peinte, sur les mêmes sommets ; peinte avec le sol
-            // seul, ou avec la carte entière (fullArt) pour montrer un objet à part, comme le dessin d'une console
-            if (Commit(_b, null, U.Col(1f, 1f, 1f), layer, false, name + "Corps", false) == null) return false;
-            return Commit(_bt, null, U.Col(1f, 1f, 1f), layer, false, name, true, !fullArt) != null;
+            // corps opaque (écrit la profondeur), puis peau peinte juste devant : avec le sol seul, ou avec la carte entière
+            // (fullArt) pour montrer un objet à part, comme le dessin d'une console
+            Load(_b, solid, true);
+            WallMesh body = Commit(_b, null, U.Col(1f, 1f, 1f), layer, false, name + "Corps", false);
+            if (body == null) return false;
+            Furnish(body);
+            _obstacles.Add((new List<float>(s.X), new List<float>(s.Y), z0 + h));
+            Load(_bt, art, false);
+            Furnish(Commit(_bt, null, U.Col(1f, 1f, 1f), layer, false, name, true, !fullArt));
+            CommitInk(ink, null, layer, name + "Contour");
+            return true;
         }
 
         private const float FloorPatchFeather = 0.08f, FloorPatchCell = 0.04f;
+        /// <summary>Morceaux de sol : juste après le sol (-30000), avant ses ombres (-29950), qui les assombrissent aussi.</summary>
+        private const int PatchOrder = -29960;
 
         /// <summary>
         /// Morceau de sol propre, posé à plat juste au-dessus du sol sur un dessin resté au sol (le dessus d'une caisse
@@ -408,7 +381,7 @@ namespace AmongUs3D
             WallMesh wm = Commit(_bt, null, U.Col(1f, 1f, 1f), layer, false, name, true, true);
             if (wm == null) return false;
             wm.A = alpha.ToArray();
-            try { wm.Go.GetComponent<MeshRenderer>().sortingOrder = -29800; } // après le sol et les ombres, avant le reste
+            try { wm.Go.GetComponent<MeshRenderer>().sortingOrder = PatchOrder; }
             catch { /* ordre par défaut */ }
             return true;
         }
@@ -433,7 +406,7 @@ namespace AmongUs3D
             _bt.Tris.AddRange(tris);
             WallMesh wm = Commit(_bt, null, U.Col(1f, 1f, 1f), layer, false, name, true, true);
             if (wm == null) return false;
-            try { wm.Go.GetComponent<MeshRenderer>().sortingOrder = -29800; } // comme les autres morceaux de sol
+            try { wm.Go.GetComponent<MeshRenderer>().sortingOrder = PatchOrder; }
             catch { /* ordre par défaut */ }
             return true;
         }

@@ -6,6 +6,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../src/MathUtil.cs" />
@@ -14,6 +15,15 @@
     <Compile Include="../src/PropShape.cs" />
     <Compile Include="../src/WallRules.cs" />
     <Compile Include="../src/Terrain.cs" />
+    <Compile Include="../src/MapPhoto.cs" />
+    <Compile Include="../src/MapSchedule.cs" />
+    <Compile Include="../src/PaintedPrism.cs" />
+    <Compile Include="../src/WalkGrid.cs" />
+    <Compile Include="../src/CleanFloor.cs" />
+    <Compile Include="../src/RoomLight.cs" />
+    <Compile Include="../src/ModelMap.cs" />
     <Compile Include="MathTests.cs" />
+    <Compile Include="DecorTests.cs" />
+    <EmbeddedResource Include="../cartes3d/skeld/integre/skeld.au3c" LogicalName="skeld.au3c" />
   </ItemGroup>
 </Project>

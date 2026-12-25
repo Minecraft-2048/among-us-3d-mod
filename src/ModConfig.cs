@@ -30,6 +30,7 @@ namespace AmongUs3D
         public static ConfigEntry<KeyCode> KeySensitivityDown;
         public static ConfigEntry<KeyCode> KeySensitivityUp;
         public static ConfigEntry<KeyCode> KeyScreenshot;
+        public static ConfigEntry<KeyCode> KeyMapStyle;
 
         // Contrôles
         public static ConfigEntry<ControlScheme> Scheme;
@@ -71,6 +72,13 @@ namespace AmongUs3D
         public static ConfigEntry<int> AntiAliasing;
         public static ConfigEntry<bool> ContactShadows;
         public static ConfigEntry<bool> TrueHeights;
+        public static ConfigEntry<bool> MeasureArt;
+        public static ConfigEntry<bool> BlackOutlines;
+        public static ConfigEntry<bool> DressedWalls;
+        public static ConfigEntry<bool> RoomLights;
+        public static ConfigEntry<bool> ModeledMap;
+        public static ConfigEntry<ToggleMode> FloorReflections;
+        public static ConfigEntry<bool> LampGlow;
         public static ConfigEntry<bool> ArtFromSprite;
         public static ConfigEntry<bool> Relief;
         public static ConfigEntry<bool> TestTools;
@@ -119,7 +127,7 @@ namespace AmongUs3D
             Enable3DAtStart = cfg.Bind(G, "Activer3DAuDemarrage", true, "Active la vue 3D dès que l'on entre dans le lobby ou une partie.");
             Show2DInVent = cfg.Bind(G, "Vue2DDansLesBouches", false, "false = dans une bouche d'aération la vue reste en 3D, caméra au-dessus du conduit comme à la 3e personne : on clique les flèches dessinées sur le sol, clic droit maintenu = tourner. true = repasse en 2D (ancien comportement).");
             TasksOver3D = cfg.Bind(G, "TachesSurFond3D", true, "Pendant une tâche ou un mini-jeu (caméras, ordinateur...), la fenêtre de la tâche reste en 2D mais l'arrière-plan reste la vue 3D. false = toute la vue repasse en 2D (ancien comportement).");
-            OnScreenButtons = cfg.Bind(G, "BoutonsAEcran", ToggleMode.Auto, "Boutons tactiles [3D] [1P/3P] [MAP] en haut de l'écran. Auto = seulement sur mobile.");
+            OnScreenButtons = cfg.Bind(G, "BoutonsAEcran", ToggleMode.Auto, "Boutons tactiles [3D] [1P/3P] [MAP] (et [DECO] sur The Skeld) en haut de l'écran. Auto = seulement sur mobile.");
             ButtonScale = cfg.Bind(G, "TailleBoutons", 1f, "Taille des boutons à l'écran (1 = normal).");
 
             KeyToggle3D = cfg.Bind(K, "Basculer3D", KeyCode.F5, "Active / désactive la vue 3D.");
@@ -131,6 +139,7 @@ namespace AmongUs3D
             KeySensitivityUp = cfg.Bind(K, "SensibilitePlus", KeyCode.F11, "Augmente la sensibilité de la caméra (souris et clavier).");
             KeyScreenshot = cfg.Bind(K, "CaptureEcran", KeyCode.F12, "Enregistre une capture d'écran du jeu (le chemin du fichier est écrit dans le journal).");
             KeyDiagnostics = cfg.Bind(K, "Diagnostic", KeyCode.F9, "Écrit des informations techniques dans le journal BepInEx (pour signaler un problème).");
+            KeyMapStyle = cfg.Bind(K, "ChangerDeDecor", KeyCode.F4, "Sur The Skeld, passe de la carte modélisée (entièrement en 3D) au décor fait avec les dessins du jeu, et inversement, même en pleine partie.");
             KeyChat = cfg.Bind(K, "OuvrirLeChat", KeyCode.T, "En vue 3D, ouvre le chat quand il est disponible (lobby, réunions, fantômes). None = désactivé.");
             KeySettings = cfg.Bind(K, "OuvrirLesParametres", KeyCode.Escape, "En vue 3D, ouvre les paramètres du jeu quand aucune fenêtre n'est ouverte. None = désactivé.");
             KeyTurnLeft = cfg.Bind(K, "TournerGauche", KeyCode.None, "Touche supplémentaire pour tourner à gauche (optionnel).");
@@ -174,6 +183,13 @@ namespace AmongUs3D
             Relief = cfg.Bind(W, "Relief", true, "The Fungle : le terrain a de vrais niveaux. Les hauteurs que l'on atteint par les échelles sont au-dessus de la jungle, la falaise monte, et la caméra s'élève quand on grimpe. false = carte plate.");
             ArtFromSprite = cfg.Bind(W, "DessinCaleSurLeMeuble", true, "Le dessin plaqué sur le dessus et l'avant des meubles bas est calé sur la hauteur que montre leur dessin dans le jeu (false : calé sur la hauteur des anciens blocs, ce qui le décale : bout de sol au fond du plateau, bout de plateau sur l'avant).");
             TrueHeights = cfg.Bind(W, "VraieHauteurDesMeubles", true, "Les meubles prennent la hauteur que montre leur dessin dans le jeu (distributeurs, armoires, machines, plantes) au lieu d'être tous bas ; leur dessin se plaque alors sans déformation. false = meubles bas de la version 1.3.");
+            MeasureArt = cfg.Bind(W, "MesurerLesDessins", true, "À la construction de la carte, le mod photographie les dessins du jeu pour mesurer les meubles (vraie largeur, vraie hauteur) et relever leurs couleurs et celles des murs : chaque dessin tombe à sa place et les côtés que le jeu ne montre jamais sont assortis. Rien n'est enregistré. false = formes et couleurs par défaut.");
+            BlackOutlines = cfg.Bind(W, "ContoursNoirs", true, "Traits noirs épais autour des meubles, des machines et le long des murs, comme dans un dessin animé.");
+            DressedWalls = cfg.Bind(W, "MursHabilles", true, "Les murs sont habillés comme de vraies cloisons : le dessin de la façade se prolonge jusqu'au plafond et sur les côtés de la pièce avec les mêmes couleurs, avec des panneaux, une corniche et une plinthe en relief. false = murs lisses d'une seule couleur.");
+            RoomLights = cfg.Bind(W, "LumiereDesSalles", true, "Lumière de chaque salle : halos sous les lampes du plafond, teintés par la couleur de la pièce, et ombres douces au pied des murs et des meubles. false = éclairage uniforme.");
+            ModeledMap = cfg.Bind(W, "CarteModelisee", !Platform.IsMobile, "The Skeld : montre la carte entièrement modélisée en 3D (lumières, ombres et reflets calculés ; meubles d'après le modèle de Pablopcb, CC-BY 4.0) à la place du décor fait avec les dessins du jeu. La touche ChangerDeDecor (F4) passe de l'un à l'autre et le choix est retenu ici.");
+            FloorReflections = cfg.Bind(W, "RefletsAuSol", ToggleMode.Auto, "Carte modélisée : les sols brillants reflètent la salle. Auto = sur PC seulement. Never = désactivé (à essayer si le jeu rame).");
+            LampGlow = cfg.Bind(W, "HaloDesLampes", true, "Carte modélisée : léger halo lumineux autour des lampes allumées.");
             ContactShadows = cfg.Bind(W, "OmbresAuSol", true, "Petite ombre ronde sous les personnages 3D, pour qu'ils aient l'air posés sur le sol.");
             OuterWalls = cfg.Bind(W, "MursExterieurs", ToggleMode.Auto, "Transforme aussi en murs les limites de la carte derrière lesquelles il n'y a rien. Auto = seulement sur les cartes d'intérieur (pas Polus ni The Fungle).");
             SabotageArrows3D = cfg.Bind(W, "Fleches3D", true, "Les flèches du jeu (sabotages...) suivent la caméra 3D : posées au-dessus de l'endroit visé quand il est devant soi, sinon en boussole autour du centre de l'écran (en haut = devant, en bas = derrière). false = flèches de la vue de dessus.");
@@ -184,8 +200,8 @@ namespace AmongUs3D
             Characters3D = cfg.Bind(W, "Personnages3D", true, "Les joueurs et les cadavres sont de vrais modèles 3D (corps, visière, sac à dos, jambes animées). false = panneaux plats tournés vers la caméra.");
             CharacterScale = cfg.Bind(W, "TaillePersonnages3D", 1f, "Taille des personnages 3D (1 = taille du jeu).");
             DumpGeometry = cfg.Bind(W, "ExporterLaGeometrie", false, "Diagnostic : écrit dans le journal toutes les collisions de la carte (lignes GEO|...) à chaque construction des murs.");
-            FloorViewDistance = cfg.Bind(W, "DistanceDeVueDuSol", 14f, "Demi-taille de la zone de sol affichée autour du joueur.");
-            FloorTextureSize = cfg.Bind(W, "ResolutionDuSol", 0, "Résolution de la texture du sol (0 = auto : 2048 sur PC, 1024 sur mobile).");
+            FloorViewDistance = cfg.Bind(W, "DistanceDeVueDuSol", 0f, "Jusqu'où l'on voit le sol et les murs autour du joueur (6 à 40). 0 = automatique : 18 avec une texture du sol de 4096, sinon 14.");
+            FloorTextureSize = cfg.Bind(W, "ResolutionDuSol", 0, "Résolution de la texture du sol, qui peint aussi les façades et les meubles : plus elle est grande, plus les dessins sont nets. 0 = automatique : 4096 avec une vraie carte graphique (4 Go ou plus), 2048 sur les autres PC, 1024 sur mobile.");
             MapCorrections = cfg.Bind(W, "CorrectionsDesCartes", true, "Applique les corrections de formes 3D préparées dans Blender pour chaque carte (fournies avec le mod : tas de caisses, moteurs de The Skeld...). false = construction automatique seule.");
             MapModels = cfg.Bind(W, "ModelesDeCartes", true, "Utilise le modèle 3D d'une carte retravaillé dans Blender (BepInEx/AmongUs3D-modeles/<carte>.au3m, voir le dossier blender du mod) quand il existe : il remplace les murs et les meubles construits automatiquement (les portes, le sol et le plafond restent ceux du mod). false = toujours la construction automatique.");
             GroundWithoutProps = cfg.Bind(W, "SolSansLesMeubles", true, "Le sol 3D ne montre pas à plat le dessin des meubles et des portes déjà dressés en 3D (sinon on voit la table dessinée sous la table). Demande un second rendu de la carte vue de dessus ; false = un seul rendu, comme avant.");
@@ -217,7 +233,7 @@ namespace AmongUs3D
             Migrate();
         }
 
-        private const int CurrentConfigVersion = 3;
+        private const int CurrentConfigVersion = 4;
 
         /// <summary>
         /// Un fichier de réglages existant garde ses anciennes valeurs : quand une valeur par défaut change dans une
@@ -241,6 +257,7 @@ namespace AmongUs3D
                 // 1.4 : dans une bouche d'aération, la vue reste en 3D au-dessus du conduit.
                 if (Show2DInVent.Value) Show2DInVent.Value = false;
             }
+            if (from < 4) Adopt(FloorViewDistance, 14f, 0f); // 1.6 : la distance de vue suit la résolution du sol
             ConfigVersion.Value = CurrentConfigVersion;
         }
 

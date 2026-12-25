@@ -32,6 +32,8 @@ namespace AmongUs3D
         public float Height;         // hauteur des meubles non reconnus (réglage HauteurDesObstacles)
         public float ArtHeight;      // vraie hauteur lue sur le dessin du jeu (0 = inconnue)
         public uint BaseColor;       // couleur des meubles non reconnus (0xRRGGBB)
+        public uint Tint;            // couleur relevée sur le dessin de ce meuble (0 = inconnue)
+        public float DiscR, DiscH;   // plateau d'une table ronde relevé sur son dessin : rayon et hauteur (0 = inconnus)
     }
 
     /// <summary>
@@ -189,14 +191,14 @@ namespace AmongUs3D
             float top;
             switch (kind)
             {
-                case PropKind.RoundTable: top = RoundTable(k, L, W, h.Emergency, h.Blue); break;
+                case PropKind.RoundTable: top = RoundTable(k, L, W, h); break;
                 case PropKind.Button: top = EmergencyStand(k); break;
-                case PropKind.Drum: top = Drum(k, L, W, h.BaseColor); break;
-                case PropKind.Table: top = Table(k, L, W, h.Emergency); break;
-                case PropKind.Console: top = Desk(k, L, W, wu, wv); break;
-                case PropKind.Chair: top = Chair(k, L, W, lu, lv); break;
+                case PropKind.Drum: top = Drum(k, L, W, h.Tint != 0 ? h.Tint : h.BaseColor); break;
+                case PropKind.Table: top = Table(k, L, W, h); break;
+                case PropKind.Console: top = Desk(k, L, W, wu, wv, h.Tint != 0 ? h.Tint : ConsoleBody); break;
+                case PropKind.Chair: top = Chair(k, L, W, lu, lv, h.Tint != 0 ? h.Tint : Seat); break;
                 case PropKind.Bed: top = Bed(k, L, W, wu); break;
-                case PropKind.Crate: top = Crate(k, L, W); break;
+                case PropKind.Crate: top = Crate(k, L, W, h.Tint); break;
                 case PropKind.Cabinet: top = Cabinet(k, L, W, h); break;
                 default:
                     var pu = new List<float>(xs.Count);
@@ -215,12 +217,16 @@ namespace AmongUs3D
         }
 
         /// <summary>Table ronde à pied central ; les grandes sont entourées de quatre bancs en arc de cercle.</summary>
-        private static float RoundTable(PropKit k, float L, float W, bool emergency, bool blue)
+        private static float RoundTable(PropKit k, float L, float W, in PropHints h)
         {
+            bool emergency = h.Emergency, blue = h.Blue;
             uint rim = blue ? BlueRim : TableRim, seat = blue ? BlueSeat : BenchSeat, seatBase = blue ? BlueBase : BenchBase;
+            if (h.Tint != 0) rim = Darker(h.Tint, 0.8f); // chant de la couleur du plateau dessiné
             float R = L, sb = W / L; // ellipse : rayon R sur le grand axe, R·sb sur l'autre
             bool benches = R >= 0.95f;
+            // Rayon et hauteur du plateau : ceux du dessin quand on a pu les relever.
             float rt = benches ? 0.6f * R : 0.92f * R, ht = 0.4f;
+            if (benches && h.DiscR > 0f) { rt = M.Clamp(h.DiscR, 0.45f * R, 0.72f * R); ht = M.Clamp(h.DiscH, 0.3f, 0.5f); }
             float rb = M.Clamp(0.32f * rt, 0.14f, 0.32f), rc = M.Clamp(0.08f * rt, 0.035f, 0.07f);
             k.Lathe(0f, 0f, 1f, sb, new[] { 0f, rb, rb, rb * 0.75f, rc, rc, rc * 2.8f, 0f },
                     new[] { 0f, 0f, 0.025f, 0.05f, 0.075f, ht - 0.1f, ht - 0.055f, ht - 0.055f }, 20, Metal, false);
@@ -288,10 +294,13 @@ namespace AmongUs3D
         }
 
         /// <summary>Table rectangulaire : plateau biseauté (dessus peint) sur quatre pieds.</summary>
-        private static float Table(PropKit k, float L, float W, bool emergency)
+        private static float Table(PropKit k, float L, float W, in PropHints h)
         {
-            const float ht = 0.38f, th = 0.055f;
-            k.Box(-L + 0.01f, -W + 0.01f, L - 0.01f, W - 0.01f, ht - th, ht, 0.025f, TableRim, true, true);
+            // Hauteur du plateau lue sur le dessin quand c'est bien celle d'une table.
+            float ht = h.ArtHeight >= 0.28f && h.ArtHeight <= 0.75f ? h.ArtHeight : 0.38f;
+            const float th = 0.055f;
+            bool emergency = h.Emergency;
+            k.Box(-L + 0.01f, -W + 0.01f, L - 0.01f, W - 0.01f, ht - th, ht, 0.025f, h.Tint != 0 ? Darker(h.Tint, 0.85f) : TableRim, true, true);
             float pu = MathF.Max(L - 0.12f, 0.04f), pv = MathF.Max(W - 0.12f, 0.04f), s = M.Clamp(0.08f * W, 0.02f, 0.04f);
             for (int i = 0; i < 4; i++)
             {
@@ -303,7 +312,7 @@ namespace AmongUs3D
         }
 
         /// <summary>Console : pupitre incliné vers l'avant (dessus et face avant peints), sur un socle en retrait.</summary>
-        private static float Desk(PropKit k, float L, float W, float wu, float wv)
+        private static float Desk(PropKit k, float L, float W, float wu, float wv, uint body)
         {
             // L'avant (côté joueur) est à l'opposé du mur ; le pupitre monte vers le mur.
             bool alongV = MathF.Abs(wv) >= MathF.Abs(wu);
@@ -312,21 +321,21 @@ namespace AmongUs3D
             float slope = -front * rise / (2f * d);
             float r = M.Clamp(0.2f * MathF.Min(L, W), 0.012f, 0.03f), inset = MathF.Min(0.05f, 0.25f * MathF.Min(L, W));
             k.Box(-L + inset, -W + inset, L - inset, W - inset, 0f, 0.06f, 0f, MetalDark, false, false);
-            k.Prism(Rect(-L + 0.01f, -W + 0.01f, L - 0.01f, W - 0.01f, out var pv), pv, 0.06f, mid, r, 2, ConsoleBody, true, true,
+            k.Prism(Rect(-L + 0.01f, -W + 0.01f, L - 0.01f, W - 0.01f, out var pv), pv, 0.06f, mid, r, 2, body, true, true,
                     alongV ? 0f : slope, alongV ? slope : 0f);
             return mid;
         }
 
         /// <summary>Chaise de bureau : pied central, assise et dossier rembourrés (le dossier tourne le dos à la console).</summary>
-        private static float Chair(PropKit k, float L, float W, float lu, float lv)
+        private static float Chair(PropKit k, float L, float W, float lu, float lv, uint fabric)
         {
             float su = MathF.Min(L, 0.34f) * 0.88f, sv = MathF.Min(W, 0.3f) * 0.88f, rb = MathF.Min(su, sv) * 0.8f;
             k.Lathe(0f, 0f, 1f, 1f, new[] { 0f, rb, rb, rb * 0.45f, 0.035f, 0.035f, 0f }, new[] { 0f, 0f, 0.02f, 0.04f, 0.055f, 0.17f, 0.17f }, 18, MetalDark, false);
-            k.RoundBox(0f, 0f, 0.2f, su, sv, 0.04f, 0.3f, Seat);
+            k.RoundBox(0f, 0f, 0.2f, su, sv, 0.04f, 0.3f, fabric);
             bool alongV = MathF.Abs(lv) >= MathF.Abs(lu);
             float back = alongV ? -Sgn(lv) : -Sgn(lu);
-            if (alongV) k.RoundBox(0f, back * (sv - 0.035f), 0.37f, su * 0.92f, 0.04f, 0.14f, 0.3f, Seat);
-            else k.RoundBox(back * (su - 0.035f), 0f, 0.37f, 0.04f, sv * 0.92f, 0.14f, 0.3f, Seat);
+            if (alongV) k.RoundBox(0f, back * (sv - 0.035f), 0.37f, su * 0.92f, 0.04f, 0.14f, 0.3f, fabric);
+            else k.RoundBox(back * (su - 0.035f), 0f, 0.37f, 0.04f, sv * 0.92f, 0.14f, 0.3f, fabric);
             return 0.24f;
         }
 
@@ -343,22 +352,23 @@ namespace AmongUs3D
         }
 
         /// <summary>Caisse : corps peint (dessus, face avant) dans un cadre de montants et de traverses.</summary>
-        private static float Crate(PropKit k, float L, float W)
+        private static float Crate(PropKit k, float L, float W, uint tint)
         {
+            uint body = tint != 0 ? tint : CrateBody, frame = tint != 0 ? Darker(tint, 0.62f) : CrateFrame;
             float H = M.Clamp(1.2f * W + 0.1f, 0.3f, 0.7f), t = M.Clamp(0.18f * W, 0.035f, 0.075f), b = t * 0.4f;
-            k.Box(-L + b, -W + b, L - b, W - b, 0f, H - 0.012f, 0.015f, CrateBody, true, true);
+            k.Box(-L + b, -W + b, L - b, W - b, 0f, H - 0.012f, 0.015f, body, true, true);
             for (int i = 0; i < 4; i++)
             {
                 float u = (i & 1) == 0 ? -L : L - t, v = (i & 2) == 0 ? -W : W - t;
-                k.Box(u, v, u + t, v + t, 0f, H, 0.01f, CrateFrame, false, false);
+                k.Box(u, v, u + t, v + t, 0f, H, 0.01f, frame, false, false);
             }
             for (int z = 0; z < 2; z++)
             {
                 float z0 = z == 0 ? 0f : H - t, z1 = z0 + t;
-                k.Box(-L, -W, L, -W + t, z0, z1, 0.01f, CrateFrame, false, false);
-                k.Box(-L, W - t, L, W, z0, z1, 0.01f, CrateFrame, false, false);
-                k.Box(-L, -W, -L + t, W, z0, z1, 0.01f, CrateFrame, false, false);
-                k.Box(L - t, -W, L, W, z0, z1, 0.01f, CrateFrame, false, false);
+                k.Box(-L, -W, L, -W + t, z0, z1, 0.01f, frame, false, false);
+                k.Box(-L, W - t, L, W, z0, z1, 0.01f, frame, false, false);
+                k.Box(-L, -W, -L + t, W, z0, z1, 0.01f, frame, false, false);
+                k.Box(L - t, -W, L, W, z0, z1, 0.01f, frame, false, false);
             }
             return H;
         }
@@ -527,6 +537,18 @@ namespace AmongUs3D
                     V a1 = Round(pu[i], pv[i], ins[2 * i], ins[2 * i + 1], ax, ay, r, s + 1, steps, top, su, sv);
                     V b1 = Round(pu[j], pv[j], ins[2 * j], ins[2 * j + 1], bx, by, r, s + 1, steps, top, su, sv);
                     Quad(a0, b0, b1, a1, rgb, false);
+                }
+            }
+
+            // dessous d'une forme qui ne touche pas le sol (plateau, assise) : sans lui elle serait ouverte par le bas
+            if (z0 > 0.02f)
+            {
+                var under = new List<int>();
+                if (Geo.Triangulate(pu, pv, under))
+                {
+                    int first = Solid.VertexCount;
+                    for (int i = 0; i < n; i++) Put(Solid, new V(pu[i], pv[i], z0, 0f, 0f, -1f), rgb, 0f);
+                    for (int t = 0; t + 2 < under.Count; t += 3) CrewShape.AddTriangle(Solid, first + under[t], first + under[t + 1], first + under[t + 2]);
                 }
             }
 

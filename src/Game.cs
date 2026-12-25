@@ -677,6 +677,55 @@ namespace AmongUs3D
             return sb.ToString();
         }
 
+        /// <summary>Bouches d'aération de la carte : place et dessin animé.</summary>
+        public static void CollectVents(MonoBehaviour mapRoot, List<VentInfo> into)
+        {
+            into.Clear();
+            try { CollectVentsImpl(mapRoot, into); } catch (Exception e) { Report("Vent.myRend", e); }
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void CollectVentsImpl(MonoBehaviour mapRoot, List<VentInfo> into)
+        {
+            foreach (Vent v in mapRoot.GetComponentsInChildren<Vent>(true))
+            {
+                if (v == null) continue;
+                Vector3 p = v.transform.position;
+                SpriteRenderer image = v.myRend;
+                if (image == null) image = v.GetComponent<SpriteRenderer>();
+                into.Add(new VentInfo { X = p.x, Y = p.y, Image = image });
+            }
+        }
+
+        /// <summary>
+        /// Dessins des objets à utiliser (consoles des tâches, du vaisseau, de la carte). « Always » : objet propre à l'Entraînement
+        /// (ordinateur portable), à montrer même quand le jeu ne l'entoure pas.
+        /// </summary>
+        public static void CollectConsoles(MonoBehaviour mapRoot, List<(SpriteRenderer Image, bool Always)> into)
+        {
+            into.Clear();
+            try { TaskConsolesImpl(mapRoot, into); } catch (Exception e) { Report("Console.Image", e); }
+            try { ShipConsolesImpl(mapRoot, into); } catch (Exception e) { Report("SystemConsole.Image", e); }
+            try { MapConsolesImpl(mapRoot, into); } catch (Exception e) { Report("MapConsole.Image", e); }
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void TaskConsolesImpl(MonoBehaviour mapRoot, List<(SpriteRenderer, bool)> into)
+        {
+            foreach (global::Console c in mapRoot.GetComponentsInChildren<global::Console>(true))
+                if (c != null && c.Image != null) into.Add((c.Image, false));
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ShipConsolesImpl(MonoBehaviour mapRoot, List<(SpriteRenderer, bool)> into)
+        {
+            foreach (SystemConsole c in mapRoot.GetComponentsInChildren<SystemConsole>(true))
+                if (c != null && c.Image != null) into.Add((c.Image, c.FreeplayOnly));
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void MapConsolesImpl(MonoBehaviour mapRoot, List<(SpriteRenderer, bool)> into)
+        {
+            foreach (MapConsole c in mapRoot.GetComponentsInChildren<MapConsole>(true))
+                if (c != null && c.Image != null) into.Add((c.Image, false));
+        }
+
         /// <summary>Déclenche la flèche du conduit la plus proche du point (x, y) de la carte, à moins de maxDist. Vrai si une flèche a été trouvée.</summary>
         public static bool ClickVentArrow(float x, float y, float maxDist)
         {

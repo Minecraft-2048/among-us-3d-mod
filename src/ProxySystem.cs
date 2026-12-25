@@ -17,6 +17,7 @@ namespace AmongUs3D
         public float MaxDistance;
         public float DeltaTime;
         public WallSystem Walls;
+        public ModelView Model;       // carte modélisée affichée (null sinon) : sa lumière teinte les personnages
     }
 
     /// <summary>
@@ -82,6 +83,7 @@ namespace AmongUs3D
             public float FaceX = 1f, FaceY;
             public float Dist;
             public float Alpha;
+            public float LightR = 1f, LightG = 1f, LightB = 1f; // lumière de l'endroit (carte modélisée)
             public bool Visible, WasVisible;
 
             // modèles 3D
@@ -611,6 +613,9 @@ namespace AmongUs3D
             }
             e.Alpha = alpha;
             e.Visible = alpha > 0.01f;
+            e.LightR = e.LightG = e.LightB = 1f;
+            if (e.Visible && f.Model != null) f.Model.CharacterLight(g.x, g.y, out e.LightR, out e.LightG, out e.LightB);
+            else if (e.Visible && f.Walls != null) e.LightR = e.LightG = e.LightB = f.Walls.CharacterLight(g.x, g.y);
 
             if (Time.unscaledTime >= e.NextRescan) Rescan(e);
 
@@ -733,7 +738,7 @@ namespace AmongUs3D
                     p.DstT.localRotation = U.RotationZ(p.SrcT.eulerAngles.z - sAngle);
                     p.DstT.localScale = U.V3(p.ScaleX, ls.y / ssy, 1f);
                     p.Z = wp.z;
-                    CopyVisuals(p, e.Alpha);
+                    CopyVisuals(p, e);
                 }
 
                 if (p.Role == RolePetting) continue; // la main ne compte ni pour les pieds ni pour l'orientation
@@ -836,6 +841,7 @@ namespace AmongUs3D
                 model.SetPop(popScale, popLift);
                 if (e.Kind == Kind.Body)
                     model.SetCorpse(animated ? Time.time - e.BornAt : -1f, animated && bodyState.Viper ? Dissolve(e, bodyState.Dissolve) : 0f);
+                model.SetLight(e.LightR, e.LightG, e.LightB);
                 model.Update(g.x, g.y, height, faceX, faceY, running, f.DeltaTime, a, ground);
                 model.Show(true);
                 CrewModel other = ghost ? e.Model : e.GhostModel;
@@ -858,6 +864,7 @@ namespace AmongUs3D
                 if (petShown3D && e.PetModel != null)
                 {
                     e.PetModel.SetMesh(e.PetMesh);
+                    e.PetModel.SetLight(e.LightR, e.LightG, e.LightB);
                     e.PetModel.Update(g.x, g.y, e.FaceX, e.FaceY, e.Speed > 0.2f, f.DeltaTime, e.Alpha, ground);
                     e.PetModel.Show(true);
                 }
@@ -1070,8 +1077,9 @@ namespace AmongUs3D
             try { p.Dst.enabled = on; } catch { /* ignoré */ }
         }
 
-        private void CopyVisuals(Part p, float alpha)
+        private void CopyVisuals(Part p, Entity e)
         {
+            float alpha = e.Alpha;
             if (p.SrcSprite != null)
             {
                 SpriteRenderer s = p.SrcSprite, d = p.DstSprite;
@@ -1079,6 +1087,7 @@ namespace AmongUs3D
                 d.flipX = s.flipX;
                 d.flipY = s.flipY;
                 Color c = s.color;
+                c.r *= e.LightR; c.g *= e.LightG; c.b *= e.LightB;
                 c.a *= alpha;
                 d.color = c;
             }

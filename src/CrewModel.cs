@@ -225,6 +225,7 @@ namespace AmongUs3D
         private int _order = int.MinValue;
         private float _scaleXY = -1f, _scaleZ = -1f;
         private float _lastTint = -1f;
+        private float _lightR = 1f, _lightG = 1f, _lightB = 1f;
         private CrewKit _kit;
         // Animations : cadavre (âge depuis la mort, dissolution par la Vipère) et saut dans une bouche d'aération.
         private float _corpseAge = -1f, _dissolve, _popScale = 1f, _popLift;
@@ -425,6 +426,14 @@ namespace AmongUs3D
         /// <param name="x">position des pieds sur la carte</param>
         /// <param name="height">taille du personnage (du sol au sommet de la tête)</param>
         /// <param name="faceX">direction regardée (vecteur unitaire sur la carte)</param>
+        /// <summary>Lumière de l'endroit où se tient le personnage (1 = plein jour).</summary>
+        public void SetLight(float r, float g, float b)
+        {
+            if (MathF.Abs(r - _lightR) < 0.006f && MathF.Abs(g - _lightG) < 0.006f && MathF.Abs(b - _lightB) < 0.006f) return;
+            _lightR = r; _lightG = g; _lightB = b;
+            _lastAlpha = -1f; // couleurs à redonner au matériau
+        }
+
         /// <param name="running">vrai si le personnage marche (ou, pour un fantôme, se déplace)</param>
         /// <param name="alpha">opacité (fondu au bord du champ de vision, fantômes, rôles invisibles...)</param>
         public void Update(float x, float y, float height, float faceX, float faceY, bool running, float dt, float alpha, float ground = 0f)
@@ -483,7 +492,7 @@ namespace AmongUs3D
             if (MathF.Abs(a - _lastAlpha) > 0.004f || MathF.Abs(tint - _lastTint) > 0.01f)
             {
                 _lastAlpha = a; _lastTint = tint;
-                _solid.SetColor("_Color", U.Col(M.Lerp(1f, 0.50f, tint), M.Lerp(1f, 0.95f, tint), M.Lerp(1f, 0.30f, tint), a));
+                _solid.SetColor("_Color", U.Col(_lightR * M.Lerp(1f, 0.50f, tint), _lightG * M.Lerp(1f, 0.95f, tint), _lightB * M.Lerp(1f, 0.30f, tint), a));
                 _outline.SetColor("_Color", U.Col(1f, 1f, 1f, a));
             }
             if (_kind == ModelKind.Corpse) UpdatePuddle(scaleZ, M.Clamp01(alpha));
@@ -576,6 +585,7 @@ namespace AmongUs3D
         private Material _solid, _outline;
         private HatMeshes _meshes;
         private float _yaw, _phase, _amp, _lastAlpha = -1f;
+        private float _lightR = 1f, _lightG = 1f, _lightB = 1f;
         private bool _yawInit, _shown;
         private int _order = int.MinValue;
 
@@ -639,6 +649,13 @@ namespace AmongUs3D
             _outlineR.sortingOrder = order + 1;
         }
 
+        public void SetLight(float r, float g, float b)
+        {
+            if (MathF.Abs(r - _lightR) < 0.006f && MathF.Abs(g - _lightG) < 0.006f && MathF.Abs(b - _lightB) < 0.006f) return;
+            _lightR = r; _lightG = g; _lightB = b;
+            _lastAlpha = -1f;
+        }
+
         public void Update(float x, float y, float faceX, float faceY, bool moving, float dt, float alpha, float ground = 0f)
         {
             float target = MathF.Atan2(faceX, faceY) / M.Deg2Rad;
@@ -653,9 +670,8 @@ namespace AmongUs3D
             if (MathF.Abs(alpha - _lastAlpha) > 0.004f)
             {
                 _lastAlpha = alpha;
-                Color c = U.Col(1f, 1f, 1f, M.Clamp01(alpha));
-                _solid.SetColor("_Color", c);
-                _outline.SetColor("_Color", c);
+                _solid.SetColor("_Color", U.Col(_lightR, _lightG, _lightB, M.Clamp01(alpha)));
+                _outline.SetColor("_Color", U.Col(1f, 1f, 1f, M.Clamp01(alpha)));
             }
         }
 

@@ -102,39 +102,96 @@ namespace AmongUs3D
                 if (d < bestConsole && d > 0.05f) { bestConsole = d; h.LookX = dx / d; h.LookY = dy / d; }
             }
 
-            // Vraie hauteur du meuble, lue sur son dessin (voir SpriteRise).
-            if (!generic && ModConfig.TrueHeights.Value) h.ArtHeight = SpriteRise(col, xs, ys);
+            // Ce que son dessin apprend du meuble (vraie hauteur, largeur, couleurs) ; à défaut, sa hauteur d'après les bords
+            // de son dessin (voir SpriteRise).
+            PropMeasure pm = MeasureOf(col, f.Cx, f.Cy);
+            bool measured = pm != null && pm.Fit.Ok;
+            if (measured) h.ArtHeight = pm.Fit.H;
+            else if (!generic && ModConfig.TrueHeights.Value) h.ArtHeight = SpriteRise(col, xs, ys);
+            if (pm != null)
+            {
+                h.Tint = pm.Top != 0 ? pm.Top : pm.Front;
+                h.DiscR = pm.DiscR; h.DiscH = pm.DiscH;
+            }
             PropKind kind = generic ? PropKind.Generic : PropShape.Classify(name, f, h);
             // Un pupitre ou une caisse dont le dessin monte haut est en réalité un meuble haut (armoire, machine).
             if ((kind == PropKind.Console || kind == PropKind.Crate) && h.ArtHeight >= 0.8f) kind = PropKind.Cabinet;
+
+            ArtFit fit = measured ? pm.Fit : GuessFit(xs, ys, h.ArtHeight >= 0.05f ? h.ArtHeight : obstacleH);
+            // Table entourée de bancs : c'est la hauteur de son plateau qui compte, pas celle des bancs.
+            if (kind == PropKind.RoundTable && h.DiscR > 0f) { fit = GuessFit(xs, ys, h.DiscH); measured = true; }
             var solid = new ShapeMesh();
             var art = new ShapeMesh();
-            float top = PropShape.Build(kind, f, xs, ys, h, solid, art);
-            // Le dessin du jeu montre un point à la hauteur z en (x, y + z). À la vraie hauteur il se plaque tel quel ;
-            // sinon il est calé sur la hauteur des anciens blocs.
-            bool trueHeight = kind == PropKind.Cabinet || (kind == PropKind.Generic && h.ArtHeight >= 0.2f);
-            float artK;
-            if (trueHeight || top <= 0.01f) artK = 1f;
-            // Le dessus du meuble est dessiné décalé de sa hauteur "2D", mesurée sur son dessin : on le prend là.
-            else if (ModConfig.ArtFromSprite.Value && h.ArtHeight >= 0.05f) artK = M.Clamp(h.ArtHeight / top, 0.15f, 1.5f);
-            else artK = M.Clamp(obstacleH / top, 0.3f, 1.5f);
+            ShapeMesh ink = InkMaterial() != null ? new ShapeMesh() : null;
+            float top, artTop;
+            bool painted = false;
+            try { painted = PaintProp(kind, f, xs, ys, h, pm, fit, solid, art, ink, out top); }
+            catch (Exception e) { Safe.Report("Meuble peint", e); top = 0f; }
+            if (painted) artTop = fit.H;
+            else
+            {
+                solid = new ShapeMesh();
+                art = new ShapeMesh();
+                top = PropShape.Build(kind, f, xs, ys, h, solid, art);
+                // Le dessin du jeu montre un point à la hauteur z en (x, y + z). À la vraie hauteur il se plaque tel quel ;
+                // sinon il est calé sur la hauteur des anciens blocs.
+                bool trueHeight = kind == PropKind.Cabinet || (kind == PropKind.Generic && h.ArtHeight >= 0.2f);
+                float artK;
+                if (trueHeight || top <= 0.01f) artK = 1f;
+                // Le dessus du meuble est dessiné décalé de sa hauteur "2D", mesurée sur son dessin : on le prend là.
+                else if (ModConfig.ArtFromSprite.Value && h.ArtHeight >= 0.05f) artK = M.Clamp(h.ArtHeight / top, 0.15f, 1.5f);
+                else artK = M.Clamp(obstacleH / top, 0.3f, 1.5f);
+                if (measured) PlaceArt(art, xs, ys, fit, top);
+                else for (int i = 0; i < art.VertexCount; i++) { art.ArtX.Add(art.X[i]); art.ArtY.Add(art.Y[i] + art.Z[i] * artK); }
+                artTop = top * artK;
+                if (ink != null)
+                {
+                    ink = new ShapeMesh();
+                    try { InkPen.Hull(solid, 0.9f * InkPen.Width, ink); }
+                    catch (Exception e) { Safe.Report("Contour d'un meuble", e); ink = null; }
+                }
+            }
 
-            Load(_b, solid, true, artK);
-            if (Commit(_b, col, U.Col(1f, 1f, 1f), layer, false, "AU3D_Meuble3D", false) == null) return false;
-            Load(_bt, art, false, artK);
-            Commit(_bt, col, U.Col(1f, 1f, 1f), layer, false, "AU3D_Meuble3DDessin", true); // rien pour un meuble tout en couleurs (lit, chaise)
+            Load(_b, solid, true);
+            WallMesh body = Commit(_b, col, U.Col(1f, 1f, 1f), layer, false, "AU3D_Meuble3D", false);
+            if (body == null) return false;
+            Furnish(body);
+            _obstacles.Add((xs, ys, top));
+            Load(_bt, art, false);
+            Furnish(Commit(_bt, col, U.Col(1f, 1f, 1f), layer, false, "AU3D_Meuble3DDessin", true)); // rien pour un meuble tout en couleurs (lit, chaise)
+            CommitInk(ink, col, layer, "AU3D_Meuble3DContour");
             // Son dessin à plat ne doit plus se voir au sol : caché s'il est à part, sinon (dessin intégré à l'image du sol)
             // recouvert par une ombre douce.
             bool ownArt = CollectPropArt(col, xs, ys, !generic);
-            RecordArtZone(col, xs, ys, top * artK, !ownArt && !generic,
-                          kind == PropKind.RoundTable || kind == PropKind.Drum || kind == PropKind.Button, f.Fill);
+            RecordArtZone(col, xs, ys, artTop, !ownArt, !generic,
+                          kind == PropKind.RoundTable || kind == PropKind.Drum || kind == PropKind.Button, f.Fill, measured ? fit.T : 0f);
 
             _propCounts.TryGetValue(kind, out int count);
             _propCounts[kind] = count + 1;
             if (ModConfig.DumpGeometry.Value)
                 AmongUs3DPlugin.Logger.LogInfo(FormattableString.Invariant(
-                    $"PROP|{kind}|{name}|{f.Cx:0.00},{f.Cy:0.00}|{2f * f.HalfLen:0.00}x{2f * f.HalfWid:0.00}|rond={f.Roundness:0.00} plein={f.Fill:0.00}|urgence={h.Emergency} console={h.TaskConsole}|haut={top:0.00} dessin={h.ArtHeight:0.00} calage={artK:0.00}|sol={_lastArtNote}|axe={f.Ux:0.00},{f.Uy:0.00}"));
+                    $"PROP|{kind}|{name}|{f.Cx:0.00},{f.Cy:0.00}|{2f * f.HalfLen:0.00}x{2f * f.HalfWid:0.00}|rond={f.Roundness:0.00} plein={f.Fill:0.00}|urgence={h.Emergency} console={h.TaskConsole}|haut={top:0.00} dessin={h.ArtHeight:0.00} {(measured ? (pm.Own ? "mesuré" : "mesuré dans la pièce") : "supposé")} {fit.L:0.00}..{fit.R:0.00} {fit.B:0.00}..{fit.T:0.00}|sol={_lastArtNote}|axe={f.Ux:0.00},{f.Uy:0.00}"));
             return true;
+        }
+
+        /// <summary>Dessin supposé d'un meuble qui n'a pas pu être mesuré : son contour, monté de sa hauteur dessinée.</summary>
+        private static ArtFit GuessFit(List<float> xs, List<float> ys, float drawn)
+        {
+            ArtReader.Bounds(xs, ys, out float minX, out float minY, out float maxX, out float maxY);
+            return new ArtFit { L = minX, R = maxX, B = minY, T = maxY + drawn, H = drawn };
+        }
+
+        /// <summary>Peau d'un meuble modelé (table...) : chaque point prend sa place dans le dessin mesuré du meuble.</summary>
+        private static void PlaceArt(ShapeMesh art, List<float> xs, List<float> ys, in ArtFit fit, float top)
+        {
+            ArtReader.Bounds(xs, ys, out float minX, out float minY, out float maxX, out float maxY);
+            float sx = (fit.R - fit.L) / MathF.Max(1e-3f, maxX - minX), ky = MathF.Max(0f, fit.T - fit.B - fit.H) / MathF.Max(1e-3f, maxY - minY);
+            float kz = fit.H / MathF.Max(0.05f, top);
+            for (int i = 0; i < art.VertexCount; i++)
+            {
+                art.ArtX.Add(fit.L + (art.X[i] - minX) * sx);
+                art.ArtY.Add(fit.B + (art.Y[i] - minY) * ky + art.Z[i] * kz);
+            }
         }
 
         /// <summary>
@@ -177,8 +234,9 @@ namespace AmongUs3D
         /// </summary>
         /// <param name="children">aussi les dessins enfants (posés sur le meuble) ; faux pour un objet adossé à un mur,
         /// dont la collision appartient au mur : ses enfants seraient tous les objets de la pièce</param>
+        /// <param name="into">facultatif : reçoit les dessins trouvés</param>
         /// <returns>vrai si le dessin propre du meuble a été trouvé (il ne sera plus dessiné au sol)</returns>
-        private bool CollectPropArt(Collider2D col, List<float> xs, List<float> ys, bool children)
+        private bool CollectPropArt(Collider2D col, List<float> xs, List<float> ys, bool children, List<SpriteRenderer> into = null)
         {
             bool found = false;
             try
@@ -200,6 +258,7 @@ namespace AmongUs3D
                 if (own != null && IsPropArt(own, minX, minY, maxX, maxY))
                 {
                     HideOnGround(own);
+                    into?.Add(own);
                     Vector3 sz = own.bounds.size;
                     found = own.enabled && own.gameObject.activeInHierarchy && sz.x > 0.05f && sz.y > 0.05f;
                     _lastArtNote += FormattableString.Invariant($":{sz.x:0.00}x{sz.y:0.00}:{(own.enabled ? "on" : "off")}:{(found ? "pris" : "vide")}");
@@ -207,7 +266,7 @@ namespace AmongUs3D
                 else if (own != null) _lastArtNote += ":refusé";
                 if (!children) return found;
                 foreach (SpriteRenderer r in owner.GetComponentsInChildren<SpriteRenderer>(true))
-                    if (r != own && IsPropArt(r, minX, minY, maxX, maxY)) HideOnGround(r);
+                    if (r != own && IsPropArt(r, minX, minY, maxX, maxY)) { HideOnGround(r); into?.Add(r); }
             }
             catch (Exception e) { AmongUs3DPlugin.Logger.LogDebug("Dessin d'un meuble : " + e.Message); }
             return found;
@@ -217,16 +276,20 @@ namespace AmongUs3D
 
         /// <summary>
         /// Zone du dessin d'un meuble vu de dessus : son emprise, prolongée vers le haut de sa hauteur dessinée.
-        /// Quand ce dessin fait partie de l'image du sol (tables et lits de The Skeld), on ne peut pas le cacher :
-        /// une ombre douce le recouvre sous le meuble 3D (sous une vraie table aussi, il fait sombre).
+        /// Quand ce dessin fait partie de l'image du sol (tables et lits de The Skeld), on ne peut pas le cacher : un morceau
+        /// de sol propre pris à côté le recouvre (voir <see cref="CleanFloor"/>), ou à défaut une ombre douce sous le meuble 3D
+        /// (sous une vraie table aussi, il fait sombre).
         /// </summary>
         private struct ArtZone
         {
             public float X0, Y0, X1, Y1;  // dessin, avec une marge
             public float Cx, Cy, Rx, Ry;  // emprise au sol (ellipse) : ombre plus dense dessous
             public Collider2D Col;
-            public bool Patch, Round;
+            public bool InMap;           // dessiné dans l'image de la pièce : visible à plat au sol
+            public bool Sure, Round;     // meuble reconnu (sinon : un bloc quelconque, qui n'a droit qu'à du sol propre)
             public float Corner;          // rayon des coins de l'ombre (meuble qui remplit mal son rectangle : table et chaises...)
+            public List<float> Xs, Ys;    // emprise au sol, et hauteur dont le dessin la dépasse au nord
+            public float Rise;
         }
 
         private readonly List<ArtZone> _artZones = new List<ArtZone>();
@@ -235,7 +298,8 @@ namespace AmongUs3D
         private const float PatchMargin = 0.12f, PatchFeather = 0.3f, PatchCell = 0.22f;
 
         /// <param name="fill">part du rectangle englobant couverte par l'emprise du meuble (1 = rectangle plein)</param>
-        private void RecordArtZone(Collider2D col, List<float> xs, List<float> ys, float artH, bool patch, bool round, float fill = 1f)
+        /// <param name="drawnTop">haut mesuré du dessin (0 : inconnu)</param>
+        private void RecordArtZone(Collider2D col, List<float> xs, List<float> ys, float artH, bool inMap, bool sure, bool round, float fill, float drawnTop)
         {
             float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
             for (int i = 0; i < xs.Count; i++)
@@ -247,25 +311,197 @@ namespace AmongUs3D
             {
                 X0 = minX - PatchMargin, Y0 = minY - PatchMargin, X1 = maxX + PatchMargin, Y1 = maxY + MathF.Max(0f, artH) + PatchMargin,
                 Cx = (minX + maxX) * 0.5f, Cy = (minY + maxY) * 0.5f, Rx = (maxX - minX) * 0.5f + 0.1f, Ry = (maxY - minY) * 0.5f + 0.1f,
-                Col = col, Patch = patch, Round = round,
+                Col = col, InMap = inMap, Sure = sure, Round = round, Xs = xs, Ys = ys, Rise = MathF.Max(MathF.Max(0f, artH), drawnTop - maxY),
             };
             z.Corner = round ? 0f : M.Clamp01((1f - fill) * 2f) * 0.5f * MathF.Min(z.X1 - z.X0, z.Y1 - z.Y0);
             _artZones.Add(z);
         }
 
-        private int BuildGroundPatches(int layer)
+        private System.Threading.Tasks.Task<CleanFloor.Patch[]> _patchTask;
+        private System.Diagnostics.Stopwatch _patchWatch;
+
+        /// <summary>
+        /// Efface du sol le dessin des meubles qui font partie de l'image d'une pièce. La recherche de sol propre tourne en
+        /// arrière-plan : le résultat arrive une fraction de seconde après la carte (voir <see cref="FinishPatches"/>).
+        /// </summary>
+        private void BuildGroundPatches()
         {
-            if (!ModConfig.GroundWithoutProps.Value) return 0;
-            int made = 0;
-            foreach (ArtZone z in _artZones)
+            _patchTask = null;
+            _patchWatch = System.Diagnostics.Stopwatch.StartNew();
+            if (!ModConfig.GroundWithoutProps.Value || !_artZones.Exists(z => z.InMap)) return;
+            if (_map == null || _plan == null || _terrain.Active)
             {
-                if (!z.Patch || !BuildShadowPatch(z, layer)) continue;
-                made++;
+                PatchGround(null);
+                return;
+            }
+            MapPhoto map = _map;
+            WalkGrid plan = _plan;
+            ArtZone[] zones = _artZones.ToArray();
+            float reach = Platform.IsMobile ? 4f : 7f;
+            _patchTask = System.Threading.Tasks.Task.Run(() => FindCleanFloor(map, plan, zones, reach));
+        }
+
+        /// <summary>Pose les morceaux de sol quand leur recherche est finie.</summary>
+        private void FinishPatches()
+        {
+            if (_patchTask == null || !_patchTask.IsCompleted) return;
+            System.Threading.Tasks.Task<CleanFloor.Patch[]> done = _patchTask;
+            _patchTask = null;
+            if (_root == null) return;
+            if (done.IsFaulted) Safe.Report("Sol propre sous les meubles", done.Exception.GetBaseException());
+            Safe.Run("Sol propre sous les meubles", () => PatchGround(done.IsFaulted ? null : done.Result));
+        }
+
+        private void PatchGround(CleanFloor.Patch[] found)
+        {
+            int cleaned = 0, shadows = 0, layer = _root.layer, first = _meshes.Count;
+            for (int i = 0; i < _artZones.Count; i++)
+            {
+                ArtZone z = _artZones[i];
+                if (!z.InMap) continue;
+                CleanFloor.Patch p = found?[i];
+                bool clean = p != null && BuildCleanPatch(z, p, layer);
+                if (clean)
+                {
+                    cleaned++;
+                    if (p.Standing != null) BuildCutout(z, p.Standing, layer);
+                }
+                else if (z.Sure && BuildShadowPatch(z, layer)) shadows++;
                 if (ModConfig.DumpGeometry.Value)
                     AmongUs3DPlugin.Logger.LogInfo(FormattableString.Invariant(
-                        $"OMBRE|{z.Cx:0.00},{z.Cy:0.00}|{z.X1 - z.X0:0.00}x{z.Y1 - z.Y0:0.00}|{(z.Round ? "ronde" : "droite")}|coins={z.Corner:0.00}"));
+                        $"OMBRE|{z.Cx:0.00},{z.Cy:0.00}|{z.X1 - z.X0:0.00}x{z.Y1 - z.Y0:0.00}|{(z.Round ? "ronde" : "droite")}|coins={z.Corner:0.00}|") +
+                        (clean ? FormattableString.Invariant($"sol propre : {p.Pieces} morceaux, écart {p.Cost:0.0}{(p.Standing != null ? $", découpe de {p.Standing.Tris.Count / 3} triangles" : "")}") : z.Sure ? "ombre" : "laissé"));
             }
-            return made;
+            for (int i = first; i < _meshes.Count; i++) _meshes[i].Go.SetActive(_rendered && _meshes[i].Visible);
+            _lightDirty = true;
+            if (cleaned + shadows > 0)
+                AmongUs3DPlugin.Logger.LogInfo($"Meubles dessinés dans l'image des pièces : {cleaned} effacés du sol, {shadows} cachés sous une ombre, " +
+                                               $"{_cutouts.Count} découpes dressées ({_patchWatch.ElapsedMilliseconds} ms après la carte)");
+        }
+
+        /// <summary>Cherche du sol propre pour chaque dessin resté dans l'image de la pièce (calculs répartis sur les cœurs du processeur).</summary>
+        private static CleanFloor.Patch[] FindCleanFloor(MapPhoto map, WalkGrid plan, ArtZone[] zones, float reach)
+        {
+            const float margin = 0.07f; // le trait noir du dessin déborde un peu de l'emprise
+            static bool On(in ArtZone z, float x, float y) =>
+                z.InMap && x > z.X0 - 0.3f && x < z.X1 + 0.3f && y > z.Y0 - 0.3f && y < z.Y1 + 0.3f + z.Rise && CleanFloor.Swept(z.Xs, z.Ys, z.Rise, margin, x, y);
+            var finder = new CleanFloor(map, plan, (x, y) =>
+            {
+                foreach (ArtZone z in zones) if (On(z, x, y)) return true;
+                return false;
+            });
+            var found = new CleanFloor.Patch[zones.Length];
+            System.Threading.Tasks.Parallel.For(0, zones.Length, i =>
+            {
+                ArtZone z = zones[i];
+                if (!z.InMap) return;
+                float north = z.Cy + z.Ry + z.Rise;
+                CleanFloor.Patch p = finder.Find(z.X0, z.Y0, z.X1, MathF.Max(z.Y1, north), (x, y) => On(z, x, y), reach);
+                if (p != null && !z.Sure && p.Cost > 0.5f * CleanFloor.Tolerance) p = null; // bloc quelconque : seulement si le sol se raccorde vraiment bien
+                if (p != null) p.Standing = finder.CutOut(p, (x, y) => On(z, x, y), z.Cy + z.Ry - 0.1f, north - 0.1f);
+                found[i] = p;
+            });
+            return found;
+        }
+
+        // ------------------------------------------------------------------ découpes debout
+
+        /// <summary>Morceau de dessin dressé, qui se tourne vers la caméra (une plante est ronde : elle a la même allure de partout).</summary>
+        private struct Cutout { public GameObject Base, Art; }
+
+        private readonly List<Cutout> _cutouts = new List<Cutout>();
+        private float _cutoutYaw = float.NaN;
+
+        private void BuildCutout(in ArtZone z, CleanFloor.Shape shape, int layer)
+        {
+            // Le dessin d'un point à la hauteur h au bord nord de l'emprise est à h plus au nord : la découpe part du dessus du volume.
+            float foot = z.Cy + z.Ry - 0.1f, limit = M.Clamp(ModConfig.WallHeight.Value, 0.3f, 10f) - 0.05f, top = 0f;
+            foreach (float y in shape.Y) top = MathF.Max(top, y - foot);
+            float k = top > limit ? limit / top : 1f; // plus haute que les murs : réduite
+            _bt.Clear();
+            _b.Clear();
+            for (int i = 0; i < shape.X.Count; i++)
+            {
+                float up = MathF.Max(0.01f, (shape.Y[i] - foot) * k);
+                _bt.Vertex(shape.X[i], 0f, -up, 1f, shape.X[i], shape.Y[i]);
+                _b.Vertex(shape.X[i], 0f, -up, 1f, shape.X[i], shape.Y[i]);
+            }
+            _bt.Tris.AddRange(shape.Tris);
+            _b.Tris.AddRange(shape.Tris);
+            WallMesh solid = Commit(_b, z.Col, U.Col(0.05f, 0.06f, 0.08f), layer, false, "AU3D_DecoupeFond", false);
+            WallMesh art = solid != null ? Commit(_bt, z.Col, U.Col(1f, 1f, 1f), layer, false, "AU3D_Decoupe", true) : null;
+            if (art == null) return;
+            Pivot(solid, z.Cx, z.Cy, 0f, _b);
+            Pivot(art, z.Cx, z.Cy, -0.005f, _bt); // à peine devant son fond
+            LightProp(art);
+            _cutouts.Add(new Cutout { Base = solid.Go, Art = art.Go });
+            _cutoutYaw = float.NaN;
+        }
+
+        /// <summary>Place un maillage autour d'un axe vertical en (x, y) : tourner l'objet le fait tourner autour de cet axe.</summary>
+        private static void Pivot(WallMesh m, float x, float y, float front, Builder b)
+        {
+            var v = new Vector3[m.VertexCount];
+            for (int i = 0; i < v.Length; i++)
+            {
+                v[i] = U.V3(b.X[i] - x, front, b.Z[i]);
+                m.Y[i] = y; // pour la lumière
+            }
+            m.MinY = m.MaxY = y;
+            m.Mesh.vertices = v;
+            m.Mesh.RecalculateBounds();
+            m.Go.transform.localPosition = U.V3(x, y, 0f);
+        }
+
+        /// <summary>Tourne les découpes vers la caméra.</summary>
+        /// <param name="yaw">direction du regard (0 = nord)</param>
+        public void FaceCutouts(float yaw)
+        {
+            if (_cutouts.Count == 0 || !_rendered || MathF.Abs(yaw - _cutoutYaw) < 0.2f) return;
+            _cutoutYaw = yaw;
+            Quaternion q = U.RotationZ(-yaw);
+            try
+            {
+                foreach (Cutout c in _cutouts)
+                {
+                    if (U.Alive(c.Base)) c.Base.transform.localRotation = q;
+                    if (U.Alive(c.Art)) c.Art.transform.localRotation = q;
+                }
+            }
+            catch (Exception e) { _cutouts.Clear(); Safe.Report("Découpes dressées", e); }
+        }
+
+        /// <summary>Recouvre le dessin d'un meuble par du sol pris à côté, fondu sur ses bords.</summary>
+        private bool BuildCleanPatch(in ArtZone z, CleanFloor.Patch p, int layer)
+        {
+            _bt.Clear();
+            var alpha = new List<byte>();
+            var corners = new Dictionary<(int Corner, float Dx, float Dy), int>(); // coins partagés entre cases d'un même morceau
+            for (int j = 0; j < p.H; j++)
+            for (int i = 0; i < p.W; i++)
+            {
+                int k = j * p.W + i;
+                if (float.IsNaN(p.Dx[k])) continue;
+                _bt.Quad(Corner(i, j, k), Corner(i, j + 1, k), Corner(i + 1, j, k), Corner(i + 1, j + 1, k));
+            }
+            if (alpha.Count == 0) return false;
+            WallMesh wm = Commit(_bt, z.Col, U.Col(1f, 1f, 1f), layer, false, "AU3D_SolPropre", true, true);
+            if (wm == null) return false;
+            wm.A = alpha.ToArray();
+            try { wm.Go.GetComponent<MeshRenderer>().sortingOrder = PatchOrder; }
+            catch { /* ordre par défaut */ }
+            return true;
+
+            int Corner(int i, int j, int k)
+            {
+                var key = (j * (p.W + 1) + i, p.Dx[k], p.Dy[k]);
+                if (corners.TryGetValue(key, out int v)) return v;
+                float x = p.X0 + i * CleanFloor.Cell, y = p.Y0 + j * CleanFloor.Cell;
+                v = _bt.Vertex(x, y, -0.002f, 1f, x + p.Dx[k], y + p.Dy[k]);
+                alpha.Add(On(i - 1, j - 1) || On(i, j - 1) || On(i - 1, j) || On(i, j) ? (byte)255 : (byte)0); // plein sur le dessin, transparent au bord du fondu
+                return corners[key] = v;
+            }
+            bool On(int i, int j) => i >= 0 && j >= 0 && i < p.W && j < p.H && p.Core[j * p.W + i];
         }
 
         /// <summary>
@@ -348,13 +584,15 @@ namespace AmongUs3D
             return true;
         }
 
-        private static void Load(Builder b, ShapeMesh m, bool colors, float artK)
+        /// <summary>Copie une forme dans les listes de travail (« haut » = -Z) ; le dessin de chaque sommet est celui de sa peau.</summary>
+        private static void Load(Builder b, ShapeMesh m, bool colors)
         {
             b.Clear();
+            bool art = m.HasArt;
             for (int i = 0; i < m.VertexCount; i++)
             {
                 float z = m.Z[i];
-                b.Vertex(m.X[i], m.Y[i], -z, PropShape.Shade(m.Nx[i], m.Ny[i], m.Nz[i], z), m.X[i], m.Y[i] + z * artK);
+                b.Vertex(m.X[i], m.Y[i], -z, PropShape.Shade(m.Nx[i], m.Ny[i], m.Nz[i], z), art ? m.ArtX[i] : m.X[i], art ? m.ArtY[i] : m.Y[i] + z);
                 if (colors) b.Rgb.Add(m.Rgba[i] >> 8);
             }
             b.Tris.AddRange(m.Tris);
@@ -398,12 +636,15 @@ namespace AmongUs3D
                 if (ModConfig.DumpGeometry.Value)
                     AmongUs3DPlugin.Logger.LogInfo(FormattableString.Invariant(
                         $"DOOR|{door.GetIl2CppType().Name}|{door.name}|{(across ? "travers" : "long")}|{minX:0.###},{minY:0.###},{maxX:0.###},{maxY:0.###}|haut={top:0.###}|trigger={box.isTrigger} actif={box.enabled}"));
-                if (!across) continue; // passage est-ouest : le battant est vu par la tranche, le panneau uni suffit
+                float d = M.Clamp(top - minY, 0.4f, MathF.Min(wallH, 2.2f)), open = MathF.Max(d, 1.2f), cx = 0.5f * (minX + maxX), cy = 0.5f * (minY + maxY);
+                _doorFrames.Add(across ? new DoorFrame { X0 = minX, Y0 = cy, X1 = maxX, Y1 = cy, Thick = maxY - minY, Open = open, Col = box, Drawn = true }
+                                       : new DoorFrame { X0 = cx, Y0 = minY, X1 = cx, Y1 = maxY, Thick = maxX - minX, Open = 1.45f, Col = box });
+                if (!across) continue; // passage est-ouest : le battant est vu par la tranche (voir BuildDoorFrames)
 
-                float d = M.Clamp(top - minY, 0.4f, MathF.Min(wallH, 2.2f));
                 _b.Clear();
-                WallGeometry.AddStrips(new[] { minX, maxX }, new[] { minY, minY }, false, wallH, 0.5f, 0.62f, _meshes.Count,
-                                       _b.X, _b.Y, _b.Z, _b.Shade, _b.Tris, null);
+                foreach (float y in new[] { minY, maxY })
+                    WallGeometry.AddStrips(new[] { minX, maxX }, new[] { y, y }, false, wallH, 0.5f, 0.62f, _meshes.Count,
+                                           _b.X, _b.Y, _b.Z, _b.Shade, _b.Tris, null);
                 if (Commit(_b, box, doorColor, layer, true, "AU3D_PorteSupport", false) == null) continue;
 
                 _bt.Clear();
@@ -411,12 +652,15 @@ namespace AmongUs3D
                 for (int k = 0; k < pieces; k++)
                 {
                     float x0 = minX + (maxX - minX) * k / pieces, x1 = minX + (maxX - minX) * (k + 1) / pieces;
-                    float y = minY - SkinOffset;
-                    int b0 = _bt.Vertex(x0, y, 0f, 1f, x0, minY);
-                    int t0 = _bt.Vertex(x0, y, -d, 1f, x0, minY + d);
-                    int b1 = _bt.Vertex(x1, y, 0f, 1f, x1, minY);
-                    int t1 = _bt.Vertex(x1, y, -d, 1f, x1, minY + d);
-                    _bt.Quad(b0, t0, b1, t1);
+                    for (int side = 0; side < 2; side++) // de face, et le même dessin vu de derrière
+                    {
+                        float y = side == 0 ? minY - SkinOffset : maxY + SkinOffset;
+                        int b0 = _bt.Vertex(x0, y, 0f, 1f, x0, minY);
+                        int t0 = _bt.Vertex(x0, y, -open, 1f, x0, minY + d);
+                        int b1 = _bt.Vertex(x1, y, 0f, 1f, x1, minY);
+                        int t1 = _bt.Vertex(x1, y, -open, 1f, x1, minY + d);
+                        _bt.Quad(b0, t0, b1, t1);
+                    }
                 }
                 Commit(_bt, box, U.Col(1f, 1f, 1f), layer, true, "AU3D_PorteDessin", true);
                 count++;

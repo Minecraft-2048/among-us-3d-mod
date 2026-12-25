@@ -5,7 +5,7 @@ using UnityEngine;
 namespace AmongUs3D
 {
     /// <summary>
-    /// Boutons [3D] [1P/3P] [MAP] en haut de l'écran (indispensables sur Android, optionnels sur PC).
+    /// Boutons [3D] [1P/3P] [MAP] [DECO] en haut de l'écran (indispensables sur Android, optionnels sur PC).
     /// Ce sont de simples sprites sur le calque UI, enfants de la caméra du jeu ; les appuis sont détectés
     /// par le mod (tactile ou clic) sans passer par le système de boutons du jeu.
     /// </summary>
@@ -19,6 +19,7 @@ namespace AmongUs3D
             public SpriteRenderer Renderer;
             public Sprite On, Off;
             public float X0, Y0, X1, Y1; // rectangle écran en pixels
+            public bool Visible = true;
         }
 
         private const int TexW = 96, TexH = 56;
@@ -41,8 +42,8 @@ namespace AmongUs3D
             return false;
         }
 
-        public void Update(Camera main, bool show, bool is3D, bool thirdPerson, bool minimap,
-                           Action toggle3D, Action toggleCamera, Action toggleMinimap)
+        public void Update(Camera main, bool show, bool is3D, bool thirdPerson, bool minimap, bool hasModel, bool modeled,
+                           Action toggle3D, Action toggleCamera, Action toggleMinimap, Action toggleMapStyle)
         {
             if (_broken) return;
             try
@@ -53,16 +54,18 @@ namespace AmongUs3D
                     return;
                 }
                 if (_cam == null || !U.Alive(_cam) || _cam.Pointer != main.Pointer || _buttons.Count == 0 || !U.Alive(_buttons[0].Go))
-                    Build(main, toggle3D, toggleCamera, toggleMinimap);
+                    Build(main, toggle3D, toggleCamera, toggleMinimap, toggleMapStyle);
 
-                Layout(main);
                 SetState(0, is3D);
                 SetState(1, thirdPerson);
                 SetState(2, minimap);
-                // Les boutons caméra et mini-carte n'ont d'effet qu'en 3D.
+                SetState(3, modeled);
+                // Les boutons caméra et mini-carte n'ont d'effet qu'en 3D ; celui du décor, que sur une carte modélisée.
                 SetVisible(0, true);
                 SetVisible(1, is3D);
                 SetVisible(2, is3D);
+                SetVisible(3, is3D && hasModel);
+                Layout(main);
                 _shown = true;
                 DetectPresses();
             }
@@ -93,13 +96,13 @@ namespace AmongUs3D
         private void SetVisible(int i, bool visible)
         {
             Button b = _buttons[i];
+            b.Visible = visible;
             if (b.Go.activeSelf != visible) b.Go.SetActive(visible);
-            if (!visible) { b.X0 = b.Y0 = 1e9f; b.X1 = b.Y1 = -1e9f; }
         }
 
         // ------------------------------------------------------------------ construction
 
-        private void Build(Camera main, Action toggle3D, Action toggleCamera, Action toggleMinimap)
+        private void Build(Camera main, Action toggle3D, Action toggleCamera, Action toggleMinimap, Action toggleMapStyle)
         {
             Destroy();
             _cam = main;
@@ -108,6 +111,7 @@ namespace AmongUs3D
             _buttons.Add(Make("3D", "2D", toggle3D, main, uiLayer));
             _buttons.Add(Make("3P", "1P", toggleCamera, main, uiLayer));
             _buttons.Add(Make("MAP", "MAP", toggleMinimap, main, uiLayer));
+            _buttons.Add(Make("DECO", "DECO", toggleMapStyle, main, uiLayer));
         }
 
         private Button Make(string labelOn, string labelOff, Action click, Camera main, int layer)
@@ -139,7 +143,7 @@ namespace AmongUs3D
                 if (d <= 0f) c = d > -borderW ? border : fill;
                 pixels[y * TexW + x] = c;
             }
-            PixelFont.Draw(pixels, TexW, TexH, label, 4, text);
+            PixelFont.Draw(pixels, TexW, TexH, label, label.Length > 3 ? 3 : 4, text);
 
             var tex = new Texture2D(TexW, TexH, TextureFormat.RGBA32, false) { name = "AU3D_Btn_" + label };
             tex.filterMode = FilterMode.Bilinear;
@@ -183,7 +187,8 @@ namespace AmongUs3D
             float bw = bh * TexW / TexH;
             float gap = bh * 0.25f;
             float top = sh - sh * 0.02f;
-            float total = bw * _buttons.Count + gap * (_buttons.Count - 1);
+            // un bouton caché garde sa place à droite : les autres ne bougent pas
+            float total = bw * 3 + gap * 2;
             float x = sw * 0.5f - total * 0.5f;
 
             float ortho = main.orthographicSize;
@@ -194,6 +199,7 @@ namespace AmongUs3D
 
             foreach (Button b in _buttons)
             {
+                if (!b.Visible) { b.X0 = b.Y0 = 1e9f; b.X1 = b.Y1 = -1e9f; x += bw + gap; continue; }
                 b.X0 = x; b.X1 = x + bw; b.Y0 = top - bh; b.Y1 = top;
                 float cx = x + bw * 0.5f, cy = top - bh * 0.5f;
                 float lx = (cx / sw - 0.5f) * 2f * ortho * aspect;
@@ -263,6 +269,9 @@ namespace AmongUs3D
             ['2'] = new[] { ".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####" },
             ['3'] = new[] { "####.", "....#", "....#", ".###.", "....#", "....#", "####." },
             ['A'] = new[] { ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" },
+            ['C'] = new[] { ".####", "#....", "#....", "#....", "#....", "#....", ".####" },
+            ['E'] = new[] { "#####", "#....", "#....", "####.", "#....", "#....", "#####" },
+            ['O'] = new[] { ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." },
             ['D'] = new[] { "####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####." },
             ['M'] = new[] { "#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#" },
             ['P'] = new[] { "####.", "#...#", "#...#", "####.", "#....", "#....", "#...." },

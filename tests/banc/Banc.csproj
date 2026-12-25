@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Banc d'essai visuel : les vrais fichiers du décor 3D (src/), une imitation de Unity et une carte d'essai originale. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TieredPGO>true</TieredPGO>
+    <NoWarn>$(NoWarn);CS0649;CS0660;CS0661</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="../../src/MathUtil.cs;../../src/CrewShape.cs;../../src/CrewModel.cs;../../src/PropShape.cs;../../src/WallRules.cs" />
+    <Compile Include="../../src/Terrain.cs;../../src/UnityHelpers.cs;../../src/ModConfig.cs;../../src/Rig*.cs;../../src/MapPhoto.cs;../../src/PaintedPrism.cs;../../src/WallSystem*.cs" />
+    <Compile Include="../../src/ModelMap.cs;../../src/ModelView*.cs;../../src/ChaseCamera.cs;../../src/ColorBuffer.cs;../../src/Skins.cs;../../src/WalkGrid.cs;../../src/CleanFloor.cs;../../src/RoomLight.cs" />
+    <EmbeddedResource Include="../../cartes3d/skeld/integre/*" LogicalName="AmongUs3D.Carte3D.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../cartes3d/commun/integre/*" LogicalName="AmongUs3D.Decor3D.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="corrections.json" LogicalName="AmongUs3D.Cartes.mira.json" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,10 @@
+{
+ "carte": "Banc d'essai (carte=Mira)",
+ "note": "Mêmes sortes de corrections que blender/cartes/*.json, sur la carte d'essai : la caisse tournée devient un volume peint, une petite caisse est posée sur elle, un morceau de sol recouvre les papiers.",
+ "corrections": [
+  {"type": "retirer", "nom": "Caisse tournée", "zone": [[-2.1, -13.3], [-0.3, -13.3], [-0.3, -11.5], [-2.1, -11.5]], "marge": 0.0, "collisions": ["Crate"]},
+  {"type": "prisme", "nom": "Caisse tournée", "sol": [[-1.519, -13.079], [-0.459, -12.516], [-0.881, -11.721], [-1.941, -12.284]], "base": 0.0, "hauteur": 0.6, "cotes": [0.5, 0.39, 0.23], "dessin": "complet"},
+  {"type": "prisme", "nom": "Bidon", "sol": [[2.35, -10.6], [2.31, -10.45], [2.2, -10.34], [2.05, -10.3], [1.9, -10.34], [1.79, -10.45], [1.75, -10.6], [1.79, -10.75], [1.9, -10.86], [2.05, -10.9], [2.2, -10.86], [2.31, -10.75]], "base": 0.0, "hauteur": 0.5, "cotes": [0.3, 0.4, 0.47]},
+  {"type": "sol", "nom": "Papiers", "zone": [[1.9, -2.3], [3.1, -2.3], [3.1, -1.5], [1.9, -1.5]], "decalage": [0.0, -1.0]}
+ ]
+}

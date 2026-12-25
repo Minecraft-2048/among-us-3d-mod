@@ -22,8 +22,19 @@ namespace AmongUs3D
         /// <summary>Couleur propre de chaque sommet (0xRRGGBBAA), seulement pour les formes tirées d'un dessin (chapeaux).</summary>
         public readonly List<uint> Rgba = new List<uint>();
 
+        /// <summary>Point du dessin de la carte que montre chaque sommet (peau peinte des meubles), quand il est donné un par un.</summary>
+        public readonly List<float> ArtX = new List<float>(), ArtY = new List<float>();
+
         public int VertexCount => X.Count;
         public bool HasColors => Rgba.Count == X.Count && X.Count > 0;
+        public bool HasArt => ArtX.Count == X.Count && X.Count > 0;
+
+        /// <summary>Sommet peint avec le point (artX, artY) du dessin de la carte.</summary>
+        public int AddArt(float x, float y, float z, float nx, float ny, float nz, float artX, float artY)
+        {
+            ArtX.Add(artX); ArtY.Add(artY);
+            return Add(x, y, z, nx, ny, nz, CrewZone.Body);
+        }
 
         public int AddColored(float x, float y, float z, float nx, float ny, float nz, byte r, byte g, byte b)
         {
